@@ -2644,6 +2644,7 @@ class Feast(Mission):
         self.x, self.y = W / 2, H - 80
         self.facing = 1
         self.target = None
+        self.goal = None  # the food the player clicked; only it is eaten on the way there
         self.foods = []
         super().__init__(app, canvas, profile, on_pick)
         self._draw_dragon()
@@ -2676,9 +2677,11 @@ class Feast(Mission):
     def _click(self, event):
         """Click somewhere to walk there. Clicking a food (or its number) walks straight to eat it."""
         x, y = event.x, event.y
+        self.goal = None
         for food in self.foods:
             if self._in_food(food, x, y, 0):
                 x, y = food["x"], food["y"]
+                self.goal = food
                 break
         self.target = (x, y)  # where the mouth should get to
 
@@ -2690,18 +2693,19 @@ class Feast(Mission):
     def _eat_touched(self):
         """Eat the food as soon as the dragon's mouth or body touches it."""
         mx, my = self._mouth()
-        for food in self.foods:
+        for food in [self.goal] if self.goal else self.foods:
             if self._in_food(food, mx, my, 10) or self._in_food(food, self.x, self.y, 0):
                 self.c.delete(food["tag"])
                 self.foods.remove(food)
                 self.burst(food["x"], food["y"], CONFETTI_COLORS, count=14, size=5)
-                self.target = None
+                self.target = self.goal = None
                 self.pick(food["value"])
                 return
 
     def spawn(self, choices):
         self.c.delete("food")
         self.foods = []
+        self.goal = None
         kinds = self.rng.sample(FOOD_KINDS, len(choices))
         mouth = self._mouth()
         placed = []
@@ -2725,7 +2729,7 @@ class Feast(Mission):
         dx = dy = 0
         for key, (kx, ky) in (("Left", (-1, 0)), ("Right", (1, 0)), ("Up", (0, -1)), ("Down", (0, 1))):
             if key in self.keys:
-                dx, dy, self.target = dx + kx * self.SPEED, dy + ky * self.SPEED, None
+                dx, dy, self.target, self.goal = dx + kx * self.SPEED, dy + ky * self.SPEED, None, None
         if self.target is not None:
             mx, my = self._mouth()
             tx, ty = self.target[0] - mx, self.target[1] - my
