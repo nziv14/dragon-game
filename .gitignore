@@ -1,0 +1,6 @@
+save_data.json
+*.tmp
+__pycache__/
+dragon_game_final.txt
+.idea/
+.DS_Store

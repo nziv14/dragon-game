@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="he">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="דרקון הכפל">
+<meta name="theme-color" content="#FFF6E0">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>דרקון הכפל</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #FFF6E0; touch-action: none;
+               -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+               -webkit-tap-highlight-color: transparent; font-family: Arial, sans-serif; }
+  #tkroot { position: absolute; transform-origin: 0 0; overflow: hidden; display: none; }
+  #tkroot div, #tkroot input, #tkroot canvas { position: absolute; box-sizing: border-box; }
+  #tkroot div { overflow: hidden; }
+  #tkroot .line { position: static; white-space: pre; overflow: visible; }
+  #tkroot input { border: 2px solid #8e8e8e; border-radius: 4px; outline: none; padding: 0 6px; margin: 0;
+                  -webkit-user-select: text; user-select: text; touch-action: manipulation; }
+  #tkroot input:focus { border-color: #6C5CE7; }
+  #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+             justify-content: center; gap: 18px; color: #6C5CE7; font: bold 26px Arial, sans-serif; text-align: center; }
+  #loading .dragon { font-size: 90px; animation: bob 1s ease-in-out infinite alternate; }
+  #loading .sub { color: #636e72; font-size: 17px; font-weight: normal; max-width: 90vw; }
+  @keyframes bob { from { transform: translateY(-8px); } to { transform: translateY(8px); } }
+  #rotate { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px; background: #6C5CE7; color: #fff;
+            font: bold 16px Arial, sans-serif; text-align: center; display: none; z-index: 5; }
+  #fullscreen { position: fixed; top: 6px; left: 6px; z-index: 5; width: 38px; height: 38px; border-radius: 10px;
+                border: none; background: rgba(108, 92, 231, .75); color: #fff; font-size: 22px; display: none; }
+</style>
+</head>
+<body>
+<div id="loading">
+  <div class="dragon">🐉</div>
+  <div id="status">טוען את המשחק...</div>
+  <div class="sub" id="substatus">בפעם הראשונה זה לוקח כמה שניות</div>
+</div>
+<div id="tkroot"></div>
+<div id="rotate">כדאי לסובב את הטלפון לרוחב כדי שהמשחק יהיה גדול יותר 🔄</div>
+<button id="fullscreen" title="מסך מלא">⛶</button>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.29.5/full/pyodide.js"></script>
+<script>
+"use strict";
+// ---------------------------------------------------------------- the tkinter stand-in (see tkweb.py)
+const els = new Map();       // widget id -> element
+const canvases = new Map();  // widget id -> {el, canvas, ctx, inset, w, h, bg, items}
+const listening = new Map(); // widget id -> Set of "Motion" / "Enter" / "Leave"
+const rootEl = document.getElementById("tkroot");
+let rootId = null, rootW = 900, rootH = 720, fit = 1;
+let pyDispatch = null, pyClose = null;
+const measureCtx = document.createElement("canvas").getContext("2d");
+const hitCtx = document.createElement("canvas").getContext("2d");
+
+function tkMeasure(font, text) {
+  measureCtx.font = font;
+  return measureCtx.measureText(text).width;
+}
+function tkSetHandlers(dispatch, onClose) { pyDispatch = dispatch; pyClose = onClose; }
+function tkEntryValue(id) { const el = els.get(id); return el ? el.value : null; }
+
+function metrics(px) {
+  const ascent = Math.round(px * 0.94), descent = Math.round(px * 0.212);
+  return [ascent, descent, ascent + descent];
+}
+
+function tkApply(json) {
+  for (const [op, id, v, parent] of JSON.parse(json)) {
+    let el = els.get(id);
+    if (op === "root") { els.set(id, rootEl); rootEl.dataset.wid = id; rootId = id; continue; }
+    if (op === "new") {
+      el = document.createElement(v === "entry" ? "input" : "div");
+      if (v === "entry") { el.type = "text"; el.dir = "auto"; el.autocomplete = "off"; el.spellcheck = false; }
+      el.dataset.wid = id;
+      el.dataset.kind = v;
+      el.style.display = "none";
+      els.set(id, el);
+      (els.get(parent) || rootEl).appendChild(el);
+      continue;
+    }
+    if (!el) continue;
+    if (op === "del") {
+      el.remove();
+      for (const child of [el, ...el.querySelectorAll("[data-wid]")]) {
+        const cid = +child.dataset.wid;
+        els.delete(cid); canvases.delete(cid); listening.delete(cid);
+      }
+    } else if (op === "geom") {
+      el._geom = v;
+      if (id === rootId) { if (v) { rootW = v[2]; rootH = v[3]; fitRoot(); } continue; }
+      if (!v) { el.style.display = "none"; continue; }
+      Object.assign(el.style, { display: "block", left: v[0] + "px", top: v[1] + "px",
+                                width: v[2] + "px", height: v[3] + "px" });
+      if (el._content) placeLabel(el);
+    } else if (op === "style") {
+      el.style.background = v.bg;
+      el.style.boxShadow = v.hl ? `inset 0 0 0 ${v.hl}px ${v.hlc}` : "";
+      el.style.cursor = v.cursor || "";
+      if (id === rootId) document.body.style.background = v.bg;
+    } else if (op === "content") {
+      if (el.dataset.kind === "entry") {
+        Object.assign(el.style, { font: v.font, color: v.fg, textAlign: v.justify });
+      } else if (v) {
+        el._content = v;
+        el.textContent = "";
+        const block = document.createElement("div");
+        block.style.textAlign = v.justify;
+        for (const text of v.lines) {
+          const line = document.createElement("div");
+          line.className = "line";
+          line.dir = "auto";
+          Object.assign(line.style, { font: v.font, lineHeight: v.lh + "px", height: v.lh + "px", color: v.fg,
+                                      textAlign: v.justify });
+          line.textContent = text;
+          block.appendChild(line);
+        }
+        el.appendChild(block);
+        if (el._geom) placeLabel(el);
+      }
+    } else if (op === "canvas") {
+      let cv = canvases.get(id);
+      if (!cv) {
+        const canvas = document.createElement("canvas");
+        el.appendChild(canvas);
+        cv = { el, canvas, ctx: canvas.getContext("2d"), items: [] };
+        canvases.set(id, cv);
+      }
+      [cv.inset, cv.w, cv.h, cv.bg] = v;
+      Object.assign(cv.canvas.style, { left: cv.inset + "px", top: cv.inset + "px",
+                                       width: cv.w + "px", height: cv.h + "px" });
+      renderCanvas(cv);
+    } else if (op === "listen") {
+      if (!listening.has(id)) listening.set(id, new Set());
+      listening.get(id).add(v);
+    } else if (op === "focus") {
+      if (el.tagName === "INPUT" && !matchMedia("(pointer: coarse)").matches) el.focus();
+    } else if (op === "value") {
+      el.value = v;
+    }
+  }
+}
+
+function placeLabel(el) {
+  const v = el._content, [, , W, H] = el._geom, [ix, iy] = v.inset, a = v.anchor === "center" ? "" : v.anchor || "";
+  const block = el.firstChild;
+  let x = a.includes("w") ? ix : a.includes("e") ? W - ix - v.w : (W - v.w) / 2;
+  let y = a.startsWith("n") ? iy : a.startsWith("s") ? H - iy - v.h : (H - v.h) / 2;
+  Object.assign(block.style, { left: Math.floor(x) + "px", top: Math.floor(y) + "px", width: v.w + "px" });
+}
+
+// ---------------------------------------------------------------- canvas painting (Tk canvas items)
+function tkDraw(id, json) {
+  const cv = canvases.get(id);
+  if (!cv) return;
+  cv.items = JSON.parse(json);
+  renderCanvas(cv);
+}
+
+function mid(a, b) { return (a + b) / 2; }
+
+function smoothPath(p, c, closed) {
+  // Tk's TkMakeBezierCurve: a curve through the midpoints, pulled toward each point.
+  let n = c.length / 2;
+  const pt = i => [c[2 * i], c[2 * i + 1]];
+  if (closed && (c[0] !== c[c.length - 2] || c[1] !== c[c.length - 1])) {
+    c = c.concat([c[0], c[1]]);
+    n += 1;
+  }
+  const isClosed = n > 2 && c[0] === c[c.length - 2] && c[1] === c[c.length - 1];
+  if (n < 3) { p.moveTo(c[0], c[1]); for (let i = 1; i < n; i++) p.lineTo(...pt(i)); return; }
+  if (isClosed) {
+    const [x0, y0] = pt(n - 2), [x1, y1] = pt(0);
+    p.moveTo(mid(x0, x1), mid(y0, y1));
+    for (let i = 0; i < n - 1; i++) {
+      const [ax, ay] = pt(i), [bx, by] = pt(i + 1 < n - 1 ? i + 1 : 0);
+      p.quadraticCurveTo(ax, ay, mid(ax, bx), mid(ay, by));
+    }
+    p.closePath();
+    return;
+  }
+  const [x0, y0] = pt(0);
+  p.moveTo(x0, y0);
+  for (let i = 1; i < n - 1; i++) {
+    const [ax, ay] = pt(i), [bx, by] = pt(i + 1);
+    const endX = i === n - 2 ? bx : mid(ax, bx), endY = i === n - 2 ? by : mid(ay, by);
+    p.quadraticCurveTo(ax, ay, endX, endY);
+  }
+}
+
+function itemPath(it) {
+  const c = it.c, p = new Path2D();
+  if (it.t === "line" || it.t === "polygon") {
+    if (it.smooth && c.length >= 6) smoothPath(p, c, it.t === "polygon");
+    else {
+      p.moveTo(c[0], c[1]);
+      for (let i = 2; i < c.length; i += 2) p.lineTo(c[i], c[i + 1]);
+      if (it.t === "polygon") p.closePath();
+    }
+  } else if (it.t === "rectangle") {
+    const x = Math.min(c[0], c[2]), y = Math.min(c[1], c[3]);
+    p.rect(x, y, Math.abs(c[2] - c[0]), Math.abs(c[3] - c[1]));
+  } else if (it.t === "oval" || it.t === "arc") {
+    const cx = mid(c[0], c[2]), cy = mid(c[1], c[3]);
+    const rx = Math.abs(c[2] - c[0]) / 2, ry = Math.abs(c[3] - c[1]) / 2;
+    if (it.t === "oval") p.ellipse(cx, cy, rx, ry, 0, 0, 2 * Math.PI);
+    else {
+      const a0 = -(+it.start) * Math.PI / 180, a1 = -(+it.start + +it.extent) * Math.PI / 180;
+      const style = it.style || "pieslice";
+      if (style === "pieslice") p.moveTo(cx, cy);
+      p.ellipse(cx, cy, rx, ry, 0, a0, a1, +it.extent > 0);
+      if (style !== "arc") p.closePath();
+    }
+  }
+  return p;
+}
+
+function strongDir(text) {
+  const m = /[A-Za-z\u00C0-\u024F]|[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.exec(text);
+  return m && /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(m[0]) ? "rtl" : "ltr";
+}
+
+function textLayout(ctx, it) {
+  ctx.font = it.font;
+  const [ascent, , lh] = metrics(it.px);
+  const lines = String(it.text).split("\n");
+  const widths = lines.map(l => ctx.measureText(l).width);
+  const w = Math.max(...widths), h = lines.length * lh, a = it.anchor === "center" ? "" : it.anchor || "";
+  const x = a.includes("w") ? it.c[0] : a.includes("e") ? it.c[0] - w : it.c[0] - w / 2;
+  const y = a.startsWith("n") ? it.c[1] : a.startsWith("s") ? it.c[1] - h : it.c[1] - h / 2;
+  return { lines, widths, w, h, x, y, ascent, lh };
+}
+
+function renderCanvas(cv) {
+  if (!cv.w || !cv.h) return;
+  const s = (window.devicePixelRatio || 1) * fit;
+  const pw = Math.max(1, Math.round(cv.w * s)), ph = Math.max(1, Math.round(cv.h * s));
+  if (cv.canvas.width !== pw || cv.canvas.height !== ph) { cv.canvas.width = pw; cv.canvas.height = ph; }
+  const ctx = cv.ctx;
+  ctx.setTransform(pw / cv.w, 0, 0, ph / cv.h, 0, 0);
+  ctx.fillStyle = cv.bg || "#ececec";
+  ctx.fillRect(0, 0, cv.w, cv.h);
+  for (const [, it] of cv.items) {
+    ctx.setLineDash(it.dash || []);
+    if (it.t === "text") {
+      const L = textLayout(ctx, it);
+      it._box = [L.x, L.y, L.w, L.h];
+      ctx.fillStyle = it.fill;
+      ctx.textBaseline = "alphabetic";
+      L.lines.forEach((line, i) => {
+        const justify = it.justify || "left";
+        const dx = justify === "center" ? (L.w - L.widths[i]) / 2 : justify === "right" ? L.w - L.widths[i] : 0;
+        ctx.direction = strongDir(line);
+        ctx.textAlign = "left";
+        ctx.fillText(line, L.x + dx, L.y + i * L.lh + L.ascent);
+      });
+      continue;
+    }
+    const p = itemPath(it);
+    it._p = p;
+    const width = +(it.width ?? 1);
+    if (it.t === "line") {
+      if (!it.fill) continue;
+      ctx.lineWidth = width;
+      ctx.lineCap = { round: "round", projecting: "square" }[it.capstyle] || "butt";
+      ctx.lineJoin = it.joinstyle || "round";
+      ctx.strokeStyle = it.fill;
+      ctx.stroke(p);
+      continue;
+    }
+    if (it.fill && it.t !== "arc" || (it.t === "arc" && it.fill && it.style !== "arc")) {
+      ctx.fillStyle = it.fill;
+      ctx.fill(p, "evenodd");
+    }
+    if (it.outline && width > 0) {
+      ctx.lineWidth = width;
+      ctx.lineCap = "butt";
+      ctx.lineJoin = it.t === "polygon" ? (it.joinstyle || "round") : "miter";
+      ctx.strokeStyle = it.outline;
+      ctx.stroke(p);
+    }
+  }
+  ctx.setLineDash([]);
+}
+
+function hitItem(cv, x, y) {
+  for (let i = cv.items.length - 1; i >= 0; i--) {
+    const [id, it] = cv.items[i];
+    if (it.t === "text") {
+      const b = it._box;
+      if (b && x >= b[0] - 1 && x <= b[0] + b[2] + 1 && y >= b[1] - 1 && y <= b[1] + b[3] + 1) return id;
+      continue;
+    }
+    if (!it._p) continue;
+    hitCtx.lineWidth = Math.max(+(it.width ?? 1), 1) + 2;
+    const filled = it.t !== "line" && it.fill && !(it.t === "arc" && it.style === "arc");
+    if (filled && hitCtx.isPointInPath(it._p, x, y, "evenodd")) return id;
+    const stroked = it.t === "line" ? it.fill : it.outline;
+    if (stroked && hitCtx.isPointInStroke(it._p, x, y)) return id;
+  }
+  return 0;
+}
+
+// ---------------------------------------------------------------- events
+function widgetAt(target) {
+  const el = target && target.closest ? target.closest("[data-wid]") : null;
+  return el ? +el.dataset.wid : 0;
+}
+
+function localPoint(id, ev) {
+  const el = els.get(id);
+  if (!el || !el._geom) return [0, 0, 0];
+  const r = el.getBoundingClientRect();
+  const x = (ev.clientX - r.left) * el._geom[2] / (r.width || 1);
+  const y = (ev.clientY - r.top) * el._geom[3] / (r.height || 1);
+  const cv = canvases.get(id);
+  return [Math.round(x), Math.round(y), cv ? hitItem(cv, x - cv.inset, y - cv.inset) : 0];
+}
+
+function send(id, kind, ev, key = "") {
+  if (!pyDispatch) return;
+  const [x, y, item] = id && ev ? localPoint(id, ev) : [0, 0, 0];
+  pyDispatch(id, kind, x, y, key, item);
+}
+
+function chain(id) {
+  const out = [];
+  for (let el = els.get(id); el && el !== rootEl; el = el.parentElement) {
+    if (el.dataset && el.dataset.wid) out.push(+el.dataset.wid);
+  }
+  return out;
+}
+
+let hovered = [];
+function updateHover(ev, id) {
+  const now = chain(id);
+  for (const old of hovered) if (!now.includes(old) && listening.get(old)?.has("Leave")) send(old, "leave", ev);
+  for (const cur of now) if (!hovered.includes(cur) && listening.get(cur)?.has("Enter")) send(cur, "enter", ev);
+  hovered = now;
+}
+
+document.addEventListener("pointerdown", ev => {
+  if (ev.button !== 0 && ev.pointerType === "mouse") return;
+  const id = widgetAt(ev.target);
+  if (ev.target.tagName !== "INPUT") {
+    ev.preventDefault();
+    if (document.activeElement && document.activeElement.tagName === "INPUT") document.activeElement.blur();
+  }
+  if (id) send(id, "down", ev);
+}, { passive: false });
+
+document.addEventListener("pointermove", ev => {
+  const id = widgetAt(ev.pointerType === "mouse" ? ev.target : document.elementFromPoint(ev.clientX, ev.clientY));
+  if (ev.pointerType === "mouse") updateHover(ev, id);
+  if (id && listening.get(id)?.has("Motion")) send(id, "move", ev);
+});
+document.addEventListener("pointerleave", ev => updateHover(ev, 0));
+
+const KEYSYMS = { ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", " ": "space",
+                  Enter: "Return", Escape: "Escape", Backspace: "BackSpace", Tab: "Tab" };
+function keysym(ev) { return KEYSYMS[ev.key] || (ev.key.length === 1 ? ev.key : ev.key); }
+document.addEventListener("keydown", ev => {
+  if (ev.target.tagName !== "INPUT" && (ev.key.startsWith("Arrow") || ev.key === " ")) ev.preventDefault();
+  send(0, "keydown", null, keysym(ev));
+});
+document.addEventListener("keyup", ev => send(0, "keyup", null, keysym(ev)));
+document.addEventListener("contextmenu", ev => ev.preventDefault());
+
+// ---------------------------------------------------------------- fitting the window to the screen
+function fitRoot() {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  fit = Math.min(vw / rootW, vh / rootH, 1.6);
+  Object.assign(rootEl.style, { width: rootW + "px", height: rootH + "px", transform: `scale(${fit})`,
+                                left: Math.max(0, (vw - rootW * fit) / 2) + "px",
+                                top: Math.max(0, (vh - rootH * fit) / 2) + "px" });
+  for (const cv of canvases.values()) renderCanvas(cv);
+  const portrait = vh > vw && matchMedia("(pointer: coarse)").matches;
+  document.getElementById("rotate").style.display = portrait ? "block" : "none";
+}
+window.addEventListener("resize", fitRoot);
+window.addEventListener("orientationchange", () => setTimeout(fitRoot, 300));
+
+const fsButton = document.getElementById("fullscreen");
+if (document.documentElement.requestFullscreen && matchMedia("(pointer: coarse)").matches) {
+  fsButton.style.display = "block";
+  fsButton.addEventListener("pointerdown", ev => {
+    ev.stopPropagation();
+    document.documentElement.requestFullscreen().catch(() => {});
+  });
+  document.addEventListener("fullscreenchange", () => {
+    fsButton.style.display = document.fullscreenElement ? "none" : "block";
+  });
+}
+
+// ---------------------------------------------------------------- start
+function setStatus(text, sub) {
+  document.getElementById("status").textContent = text;
+  if (sub !== undefined) document.getElementById("substatus").textContent = sub;
+}
+
+async function main() {
+  try {
+    const pyodide = await loadPyodide();
+    window.pyodide = pyodide;
+    setStatus("עוד רגע...");
+    const files = ["tkweb.py", "dragon_game.py"];
+    const texts = await Promise.all(files.map(f => fetch(f, { cache: "no-cache" }).then(r => {
+      if (!r.ok) throw new Error(f + ": " + r.status);
+      return r.text();
+    })));
+    files.forEach((f, i) => pyodide.FS.writeFile("/home/pyodide/" + f, texts[i]));
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    pyodide.runPython(`
+import sys
+sys.path.insert(0, "/home/pyodide")
+import js
+import tkweb
+tkweb.install()
+import dragon_game as game
+
+SAVE_KEY = "dragon_game_save"
+saved = js.localStorage.getItem(SAVE_KEY)
+if saved:
+    with open(game.DATA_FILE, "w", encoding="utf-8") as f:
+        f.write(saved)
+
+_save = game.Storage.save
+
+def _save_in_browser(self, data):
+    """Keep the save file in the browser's localStorage too, so progress survives closing the page."""
+    _save(self, data)
+    try:
+        with open(self.path, encoding="utf-8") as f:
+            js.localStorage.setItem(SAVE_KEY, f.read())
+    except Exception as error:
+        print("could not save:", error)
+
+game.Storage.save = _save_in_browser
+app = game.App()
+app.mainloop()
+js.window.dragonSave = tkweb.create_proxy(lambda: app.save())
+`);
+    document.getElementById("loading").style.display = "none";
+    rootEl.style.display = "block";
+    fitRoot();
+  } catch (error) {
+    console.error(error);
+    setStatus("אופס, המשחק לא נטען 😕", "כדאי לרענן את הדף. " + error);
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && window.dragonSave) window.dragonSave();
+});
+window.addEventListener("pagehide", () => { if (pyClose) pyClose(); });
+window.addEventListener("pageshow", ev => { if (ev.persisted) location.reload(); });
+
+main();
+</script>
+</body>
+</html>
