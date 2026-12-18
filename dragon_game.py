@@ -2401,6 +2401,11 @@ def slot_at(x, y):
 # ======================================================================
 
 W, H = 820, 470
+WINDOW_SIZE = "900x720"
+SMALL_SCREEN = 600  # screens narrower than this (phones) get the compact game screen
+PANEL_W = 130  # the column beside the game on the compact screen
+COMPACT_PAD = 6
+COMPACT_SIZE = "%dx%d" % (W + PANEL_W + 3 * COMPACT_PAD, H + 2 * COMPACT_PAD)
 FRAME_MS = 30
 BANNER_H = 80
 DRAGON_UNIT = 24
@@ -2410,6 +2415,7 @@ MESSAGE_FONT = font(30)
 class Mission:
     choices = 4
     hint = ""
+    short_hint = ""  # shown instead of the hint on small (phone) screens, where there is no keyboard
 
     def __init__(self, app, canvas, profile, on_pick):
         self.app = app
@@ -2513,6 +2519,7 @@ class Invaders(Mission):
     """Chicken-Invaders style: shoot fire at the chicken holding the right answer."""
     choices = 4
     hint = "זזים עם החצים או העכבר, יורים אש עם רווח או קליק. פוגעים בתרנגולת עם התשובה הנכונה!"
+    short_hint = "לוחצים על התרנגולת עם התשובה הנכונה כדי לירות עליה!"
     CHICKEN_R = 36
     DESCENT = 0.28
     DANGER_Y = H - 150
@@ -2521,6 +2528,7 @@ class Invaders(Mission):
         self.x = W / 2 - 60
         self.y = H - 52
         self.target_x = None
+        self.fire_on_arrival = False
         self.cooldown = 0
         self.shots = []
         self.chickens = []
@@ -2530,7 +2538,7 @@ class Invaders(Mission):
         mx, _ = self._mouth()
         self.aim = self.c.create_line(mx, BANNER_H, mx, self.y - 40, fill=YELLOW, dash=(4, 8), width=2)
         self.c.bind("<Motion>", self._mouse)
-        self.c.bind("<Button-1>", lambda _e: self._shoot())
+        self.c.bind("<Button-1>", self._click)
 
     def draw_background(self):
         self.c.config(bg="#1B1B3A")
@@ -2549,14 +2557,21 @@ class Invaders(Mission):
     def _mouse(self, event):
         self.target_x = event.x - (self._mouth()[0] - self.x)
 
+    def _click(self, event):
+        """Fire at the clicked spot. With a mouse the dragon is already under it; a tap on a touch screen
+        has no hover before it, so the dragon first walks under the spot and fires when it gets there."""
+        self._mouse(event)
+        self.fire_on_arrival = True
+
     def _shoot(self):
         if not self.active or self.cooldown > 0:
-            return
+            return False
         self.cooldown = 8
         x, y = self._mouth()
         ids = (self.c.create_oval(x - 11, y - 16, x + 11, y + 10, fill=ORANGE, outline="#D63031", width=2),
                self.c.create_oval(x - 5, y - 9, x + 5, y + 3, fill=YELLOW, outline=""))
         self.shots.append([ids, x, y])
+        return True
 
     def spawn(self, choices):
         self.c.delete("chicken")
@@ -2576,9 +2591,9 @@ class Invaders(Mission):
     def step(self):
         dx = 0
         if "Left" in self.keys:
-            dx, self.target_x = -9, None
+            dx, self.target_x, self.fire_on_arrival = -9, None, False
         elif "Right" in self.keys:
-            dx, self.target_x = 9, None
+            dx, self.target_x, self.fire_on_arrival = 9, None, False
         elif self.target_x is not None:
             dx = max(-14, min(14, self.target_x - self.x))
         new_x = max(60, min(W - 120, self.x + dx))
@@ -2586,6 +2601,8 @@ class Invaders(Mission):
             self.c.move("dragon", new_x - self.x, 0)
             self.c.move(self.aim, new_x - self.x, 0)
             self.x = new_x
+        elif self.fire_on_arrival:
+            self.fire_on_arrival = self.active and not self._shoot()
         if "space" in self.keys:
             self._shoot()
         self.cooldown = max(0, self.cooldown - 1)
@@ -2637,6 +2654,7 @@ class Feast(Mission):
     """The dragon walks around a picnic and eats the food showing the right answer."""
     choices = 5
     hint = "זזים עם החצים או לוחצים על המקום שאליו הדרקון ילך. אוכלים את המאכל עם התשובה הנכונה!"
+    short_hint = "לוחצים על המאכל עם התשובה הנכונה והדרקון ילך לאכול אותו!"
     FOOD_R = 30
     SPEED = 7
 
@@ -2787,6 +2805,7 @@ class Pizza(Mission):
     choices = 4
     hint = ("הלקוח משלם מראש. קונים מהקופה את המרכיבים: לוחצים על התשובה הנכונה (או 1-4). "
             "מה שנשאר בקופה בסוף - הרווח שלכם!")
+    short_hint = "קונים מרכיבים מהקופה: לוחצים על התשובה הנכונה. מה שנשאר - הרווח שלכם!"
     PIZZA_X, PIZZA_Y, PIZZA_R = 430, 262, 105
     BUTTON_Y = H - 42
 
@@ -3083,7 +3102,8 @@ class App(tk.Tk):
         if os.name == "nt":
             self.tk.call("tk", "scaling", 96 / 72)  # same text size relative to the drawings as on a Mac
         self.title("דרקון הכפל")
-        self.geometry("900x720")
+        self.geometry(WINDOW_SIZE)
+        self.window_size = WINDOW_SIZE
         self.minsize(820, 680)
         self.configure(bg=BG)
         self.storage = Storage(DATA_FILE)
@@ -3118,7 +3138,11 @@ class App(tk.Tk):
         mission, self.mission = self.mission, None
         return mission.close() if mission else []
 
-    def new_screen(self):
+    def small_screen(self):
+        """A phone (in the browser version): too small for the regular layout of the game screen."""
+        return min(self.winfo_screenwidth(), self.winfo_screenheight()) < SMALL_SCREEN
+
+    def new_screen(self, compact=False):
         self.close_mission()
         for job in self._jobs:
             self.after_cancel(job)
@@ -3128,8 +3152,13 @@ class App(tk.Tk):
         self._bound = set()
         if self.screen is not None:
             self.screen.destroy()
+        size = COMPACT_SIZE if compact else WINDOW_SIZE
+        if size != self.window_size:  # only on phones; a desktop window keeps the size the player gave it
+            self.geometry(size)
+            self.window_size = size
         self.screen = tk.Frame(self, bg=BG)
-        self.screen.pack(fill="both", expand=True, padx=20, pady=15)
+        self.screen.pack(fill="both", expand=True, padx=COMPACT_PAD if compact else 20,
+                         pady=COMPACT_PAD if compact else 15)
         return self.screen
 
     def save(self):
@@ -3418,41 +3447,73 @@ class App(tk.Tk):
             return
         self.round = rnd
         self.results = []
-        s = self.new_screen()
-        self._round_header(s)
+        self.compact = self.small_screen()
+        s = self.new_screen(self.compact)
         cls = MISSION_CLASSES[mission]
+        self._round_header(s, cls)
         canvas = tk.Canvas(s, width=W, height=H, highlightthickness=0)
-        canvas.pack(pady=4)
-        label(s, cls.hint, 13, DARK, bold=False).pack()
+        if self.compact:
+            canvas.pack(side="left")
+        else:
+            canvas.pack(pady=4)
+            label(s, cls.hint, 13, DARK, bold=False).pack()
         self.mission = cls(self, canvas, self.profile, self._mission_pick)
         if mode == MODE_TIME:
             self.deadline = time.time() + TIME_ATTACK_SECONDS
             self._tick()
         self._mission_next()
 
-    def _round_header(self, s):
-        rnd = self.round
-        top = tk.Frame(s, bg=BG)
-        top.pack(fill="x")
-        ClickLabel(top, "יציאה", self.quit_round, color=GRAY, size=14).pack(side="left")
-        score_box = tk.Frame(top, bg=BG)
-        score_box.pack(side="right")
-        self.score_lbl = label(score_box, "0", 26, PURPLE)
-        self.score_lbl.pack()
-        label(score_box, "נקודות", 12, bold=False).pack()
-        self.streak_lbl = label(top, "", 22, ORANGE)
-        self.streak_lbl.pack(side="right", padx=30)
+    def _round_header(self, s, cls):
+        """Exit button, score, streak, title and progress: a row above the game, or on a phone a column
+        beside it, so that the game itself fills the height of the screen."""
+        rnd, compact = self.round, self.compact
         if rnd.mode == MODE_LEVEL:
-            title = "שלב %d: %s" % (rnd.level_index + 1, LEVELS[rnd.level_index]["title"])
+            title = "שלב %d" % (rnd.level_index + 1)
+            if not compact:
+                title += ": " + LEVELS[rnd.level_index]["title"]
         elif rnd.mode == MODE_TIME:
             title = "נגד השעון!"
         else:
             title = "חזרה על טעויות"
         if rnd.mode != MODE_REVIEW:
-            title += " - " + TOPIC_NAMES[rnd.topic]
-        label(top, "%s - %s" % (title, MISSIONS[rnd.mission]), 20, PURPLE).pack(side="right", expand=True)
-        self.progress = tk.Canvas(s, width=520, height=40, bg=BG, highlightthickness=0)
-        self.progress.pack()
+            title += ("\n" if compact else " - ") + TOPIC_NAMES[rnd.topic]
+        if not compact:
+            title += " - " + MISSIONS[rnd.mission]
+
+        top = tk.Frame(s, bg=BG)
+        if compact:
+            top.pack(side="right", fill="y", padx=(COMPACT_PAD, 0))
+        else:
+            top.pack(fill="x")
+        leave = ClickLabel(top, "יציאה", self.quit_round, color=GRAY, size=14)
+        score_box = tk.Frame(top, bg=BG)
+        self.score_lbl = label(score_box, "0", 26, PURPLE)
+        self.score_lbl.pack()
+        label(score_box, "נקודות", 12, bold=False).pack()
+        self.streak_lbl = label(top, "", 18 if compact else 22, ORANGE)
+        heading = label(top, title, 16 if compact else 20, PURPLE, wraplength=PANEL_W if compact else 0)
+
+        self.progress_cols = 4 if compact else rnd.size
+        self.dot_pitch = 32 if compact else 52
+        if rnd.mode == MODE_TIME:
+            self.progress_w, height = (PANEL_W if compact else 520), 40
+        else:
+            rows = -(-rnd.size // self.progress_cols)
+            self.progress_w = PANEL_W if compact else 520
+            height = (self.dot_pitch - 8) * rows + 8 if compact else 40
+        self.progress = tk.Canvas(top if compact else s, width=self.progress_w, height=height, bg=BG,
+                                  highlightthickness=0)
+        if compact:
+            leave.pack(side="bottom", pady=(4, 0))
+            for widget in (score_box, self.streak_lbl, heading, self.progress):
+                widget.pack(pady=2)
+            label(top, cls.short_hint, 12, bold=False, wraplength=PANEL_W).pack(pady=4)
+        else:
+            leave.pack(side="left")
+            score_box.pack(side="right")
+            self.streak_lbl.pack(side="right", padx=30)
+            heading.pack(side="right", expand=True)
+            self.progress.pack()
 
     def _mission_next(self):
         question = self.mission.next_question(self.round)
@@ -3480,23 +3541,27 @@ class App(tk.Tk):
             self._mission_next()
 
     def _draw_progress(self):
-        c = self.progress
+        c, w = self.progress, self.progress_w
         c.delete("all")
         if self.round.mode == MODE_TIME:
             remaining = max(0.0, self.deadline - time.time())
             frac = remaining / TIME_ATTACK_SECONDS
             color = GREEN if remaining > 20 else ORANGE if remaining > 10 else RED
-            c.create_rectangle(10, 8, 510, 32, fill=LIGHT_GRAY, outline="")
-            c.create_rectangle(10, 8, 10 + 500 * frac, 32, fill=color, outline="")
-            c.create_text(260, 20, text=str(int(math.ceil(remaining))), font=font(16), fill=DARK)
+            c.create_rectangle(10, 8, w - 10, 32, fill=LIGHT_GRAY, outline="")
+            c.create_rectangle(10, 8, 10 + (w - 20) * frac, 32, fill=color, outline="")
+            c.create_text(w / 2, 20, text=str(int(math.ceil(remaining))), font=font(16), fill=DARK)
             return
         for i in range(self.round.size):
-            x = 510 - i * 52 - 20
+            row, col = divmod(i, self.progress_cols)
+            pitch = self.dot_pitch
+            r = pitch * 0.3
+            x = w - (w - pitch * (self.progress_cols - 1)) / 2 - col * pitch if self.compact else w - 30 - col * pitch
+            y = r + 5 + row * (pitch - 8 if self.compact else 44)
             if i < len(self.results):
                 fill = GREEN if self.results[i] else RED
             else:
                 fill = YELLOW if i == len(self.results) else LIGHT_GRAY
-            c.create_oval(x - 15, 5, x + 15, 35, fill=fill, outline=DARK, width=2)
+            c.create_oval(x - r, y - r, x + r, y + r, fill=fill, outline=DARK, width=2)
 
     def _tick(self):
         if self.deadline - time.time() <= 0:

@@ -368,6 +368,13 @@ class Misc:
     def winfo_reqheight(self):
         return _req(self, {})[1]
 
+    def winfo_screenwidth(self):
+        """The browser window stands in for the screen."""
+        return int(js.window.innerWidth)
+
+    def winfo_screenheight(self):
+        return int(js.window.innerHeight)
+
     def winfo_toplevel(self):
         return _root[0]
 
