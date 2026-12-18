@@ -908,13 +908,20 @@ MARKET_ITEMS = [
 MARKET_BY_ID = {i["id"]: i for i in MARKET_ITEMS}
 
 
-def buy_market_item(profile, item_id):
-    """Buy and use at once. Returns 'ok', 'poor' or 'full' (the dragon doesn't need it now)."""
+def market_status(profile, item_id):
+    """'ok' if the item can be bought now, 'poor' or 'full' (the dragon doesn't need it now)."""
     item = MARKET_BY_ID[item_id]
     if all(profile["vitals"][k] >= 98 for k in item["effects"]):
         return "full"
-    if profile["coins"] < item["price"]:
-        return "poor"
+    return "poor" if profile["coins"] < item["price"] else "ok"
+
+
+def buy_market_item(profile, item_id):
+    """Buy and use at once. Returns market_status: 'ok' when it was bought."""
+    item = MARKET_BY_ID[item_id]
+    status = market_status(profile, item_id)
+    if status != "ok":
+        return status
     profile["coins"] -= item["price"]
     change_vitals(profile, item["effects"])
     return "ok"
@@ -1293,6 +1300,7 @@ PINK = "#E84393"
 GRAY = "#95A5A6"
 LIGHT_GRAY = "#DFE6E9"
 YELLOW = "#FDCB6E"
+DIM = "#C9BFEF"  # behind a pop-up question
 FONT = "Arial"
 CONFETTI_COLORS = [PURPLE, GREEN, RED, ORANGE, BLUE, PINK, YELLOW]
 
@@ -1451,28 +1459,31 @@ def _draw_hat(p, kind):
                fill=YELLOW, outline=DARK, width=w)
 
 
-BODY_SPOTS = [(-0.6, -0.2), (-0.2, -0.3), (0.2, -0.32), (-0.72, 0.15), (0.55, -0.2), (-0.35, 0.05)]
+BODY_SPOTS = [(-0.72, -0.25), (-0.45, -0.5), (-0.82, 0.2), (-0.5, 0.0), (-0.6, 0.48), (-0.25, 0.6)]
+BODY_OVAL = (-1.0, -0.7, 0.9, 0.95)  # the round plush body
 
 
 def _body_top(x):
     """y of the top edge of the body oval at x."""
-    return 0.025 - 0.575 * math.sqrt(max(0.0, 1 - (x / 0.95) ** 2))
+    x1, y1, x2, y2 = BODY_OVAL
+    cx, cy, rx, ry = (x1 + x2) / 2, (y1 + y2) / 2, (x2 - x1) / 2, (y2 - y1) / 2
+    return cy - ry * math.sqrt(max(0.0, 1 - ((x - cx) / rx) ** 2))
 
 
 def _draw_pattern(p, kind, body):
     shade = lighten(body, 0.5)
     if kind == "stripes":
-        for x in (-0.6, -0.3, 0.0, 0.3, 0.6):
+        for x in (-0.8, -0.55, -0.3):
             top = _body_top(x)
-            p.line([x, top + 0.06, x - 0.05, top + 0.38], fill=shade, width=p.w(1.3), capstyle="round")
+            p.line([x, top + 0.08, x - 0.08, top + 0.45], fill=shade, width=p.w(1.4), capstyle="round")
         return
     for x, y in BODY_SPOTS:
         if kind == "spots":
-            p.circle(x, y, 0.1, fill=shade, outline="")
+            p.circle(x, y, 0.11, fill=shade, outline="")
         elif kind == "stars":
-            p.star(x, y, 0.11, YELLOW)
+            p.star(x, y, 0.12, YELLOW)
         elif kind == "hearts":
-            p.heart(x, y, 0.1, RED if body == "#FD79A8" else "#FF6B9D")
+            p.heart(x, y, 0.11, RED if body == "#FD79A8" else "#FF6B9D")
         elif kind == "scales":
             p.arc(x - 0.1, y - 0.1, x + 0.1, y + 0.1, 180, 180, style="arc", outline=shade, width=p.w(0.6))
 
@@ -1505,93 +1516,98 @@ def draw_dragon(canvas, stage, cx, cy, look=None, scale=1.0, facing=1, tags=(), 
     u = dragon_unit(stage) * scale
     p = Pen(canvas, cx + 0.15 * u * facing, cy + 0.515 * u, u, facing, tags)
     lw, thin = p.w(1), p.w(0.6)
-    shade = darken(body, 0.25)
+    line = darken(body, 0.45)  # soft colored outlines, like the seams of a plush toy
+    shade = darken(body, 0.15)
+    out = dict(outline=line, width=lw)
 
     if kind["neck"] == "cape":
-        p.poly([0.6, -0.65, 0.95, -0.4, -0.2, 0.5, -1.4, 0.75, -1.0, 0.1, 0.2, -0.5],
-               fill=RED, outline=DARK, width=thin, smooth=True)
-    # Far-side legs.
-    for x in (-0.45, 0.5):
-        p.rect(x, 0.2, x + 0.25, 1.0, fill=shade, outline=DARK, width=thin)
-        p.oval(x - 0.1, 0.92, x + 0.35, 1.06, fill=shade, outline=DARK, width=thin)
-    # Tail with a spade tip.
-    p.poly([-0.7, -0.2, -1.3, -0.05, -1.8, -0.3, -2.05, -0.6, -1.95, -0.15, -1.5, 0.3, -0.8, 0.35],
-           fill=body, outline=DARK, width=lw, smooth=True)
-    p.poly([-1.97, -0.5, -2.35, -0.9, -2.25, -0.42], fill=wing, outline=DARK, width=thin)
+        p.poly([0.15, -0.55, 0.65, -0.45, -0.2, 0.7, -1.45, 0.85, -1.15, 0.0, -0.4, -0.55],
+               fill=RED, outline=darken(RED, 0.4), width=thin, smooth=True)
+    # Curly tail with a heart-shaped tip.
+    p.line([-0.8, 0.55, -1.35, 0.6, -1.7, 0.3, -1.55, -0.05], fill=line, width=p.w(4.6), smooth=True,
+           capstyle="round")
+    p.line([-0.8, 0.55, -1.35, 0.6, -1.7, 0.3, -1.55, -0.05], fill=body, width=p.w(3.4), smooth=True,
+           capstyle="round")
+    p.heart(-1.58, -0.2, 0.26, line)
+    p.heart(-1.58, -0.2, 0.2, wing)
     # Wing grows with the stage.
-    f = 0.45 if stage == 1 else 0.7 + 0.1 * stage
-    sx, sy = 0.1, -0.45
+    f = 0.5 if stage == 1 else 0.7 + 0.1 * stage
+    sx, sy = -0.45, -0.4
 
     def wp(*coords):
-        out = []
-        for i in range(0, len(coords), 2):
-            out += [sx + (coords[i] - sx) * f, sy + (coords[i + 1] - sy) * f]
-        return out
+        pts = []
+        for k in range(0, len(coords), 2):
+            pts += [sx + (coords[k] - sx) * f, sy + (coords[k + 1] - sy) * f]
+        return pts
 
-    p.poly(wp(0.15, -0.45, -0.1, -1.7, -0.55, -1.35, -0.95, -1.45, -1.15, -0.85, -1.45, -0.75, -0.5, -0.35),
-           fill=wing, outline=DARK, width=thin)
-    p.line(wp(0.0, -0.55, -0.55, -1.35), fill=darken(wing, 0.3), width=thin)
-    p.line(wp(0.0, -0.55, -1.15, -0.85), fill=darken(wing, 0.3), width=thin)
-    # Back spikes.
-    for x in (-0.6, -0.25, 0.1, 0.45):
-        top = _body_top(x)
-        p.poly([x - 0.11, top + 0.1, x + 0.11, top + 0.1, x - 0.04, top - 0.2], fill=wing, outline=DARK, width=thin)
-    # Neck, body, belly.
-    p.poly([0.4, -0.35, 0.8, -0.75, 1.0, -1.1, 1.4, -0.95, 1.15, -0.55, 0.98, 0.0, 0.55, 0.2],
-           fill=body, outline=DARK, width=lw, smooth=True)
-    p.oval(-0.95, -0.55, 0.95, 0.6, fill=body, outline=DARK, width=lw)
+    p.poly(wp(-0.3, -0.45, -0.55, -1.4, -0.95, -1.15, -1.3, -1.25, -1.4, -0.85, -1.7, -0.8, -0.8, -0.2),
+           fill=wing, outline=darken(wing, 0.4), width=thin, smooth=True)
+    p.line(wp(-0.45, -0.5, -0.95, -1.1), fill=darken(wing, 0.25), width=thin, capstyle="round")
+    p.line(wp(-0.45, -0.5, -1.35, -0.85), fill=darken(wing, 0.25), width=thin, capstyle="round")
+    # Soft round bumps along the back.
+    for x in (-0.85, -0.55):
+        p.circle(x, _body_top(x) + 0.02, 0.14, fill=wing, outline=darken(wing, 0.4), width=thin)
+    # Far foot, body, belly with stitches, near foot and a little arm.
+    p.oval(-0.9, 0.72, -0.2, 1.08, fill=shade, **out)
+    p.oval(*BODY_OVAL, fill=body, **out)
     _draw_pattern(p, kind["pattern"], body)
-    p.oval(-0.5, 0.02, 0.82, 0.58, fill=belly, outline="")
-    p.line([0.85, 0.0, 1.05, -0.45, 1.2, -0.8], fill=belly, width=p.w(2.2), smooth=True, capstyle="round")
-    # Near-side legs.
-    p.rect(-0.7, 0.4, -0.45, 1.0, fill=body, outline=DARK, width=thin)
-    p.oval(-0.85, -0.05, -0.25, 0.62, fill=body, outline=DARK, width=thin)
-    p.oval(-0.82, 0.9, -0.3, 1.08, fill=body, outline=DARK, width=thin)
-    p.rect(0.32, 0.3, 0.57, 1.0, fill=body, outline=DARK, width=thin)
-    p.oval(0.22, 0.9, 0.72, 1.08, fill=body, outline=DARK, width=thin)
-    for x in (-0.36, -0.44, 0.66, 0.58):
-        p.circle(x, 1.0, 0.035, fill=WHITE, outline="")
+    p.oval(-0.38, -0.32, 0.78, 0.9, fill=belly, outline=darken(belly, 0.2), width=thin)
+    for y in (0.05, 0.35, 0.62):
+        half = 0.5 * math.sqrt(max(0.0, 1 - ((y - 0.29) / 0.62) ** 2))
+        p.arc(0.2 - half, y - 0.12, 0.2 + half, y + 0.12, 200, 140, style="arc", outline=darken(belly, 0.18),
+              width=thin)
+    p.oval(-0.05, 0.72, 0.75, 1.08, fill=body, **out)
+    for x in (0.18, 0.35, 0.52):
+        p.line([x, 0.98, x, 1.05], fill=line, width=thin)
+    p.oval(0.45, -0.12, 0.9, 0.42, fill=body, **out)
 
     if kind["neck"] == "bow":
-        p.poly([1.02, -0.38, 0.85, -0.5, 0.85, -0.26], fill=RED, outline=DARK, width=thin)
-        p.poly([1.02, -0.38, 1.19, -0.5, 1.19, -0.26], fill=RED, outline=DARK, width=thin)
-        p.circle(1.02, -0.38, 0.06, fill=RED, outline=DARK, width=thin)
+        p.poly([0.55, -0.42, 0.3, -0.6, 0.3, -0.22], fill=RED, outline=DARK, width=thin)
+        p.poly([0.55, -0.42, 0.8, -0.6, 0.8, -0.22], fill=RED, outline=DARK, width=thin)
+        p.circle(0.55, -0.42, 0.08, fill=RED, outline=DARK, width=thin)
     elif kind["neck"] == "scarf":
-        p.line([0.62, -0.62, 0.9, -0.48, 1.2, -0.6], fill=BLUE, width=p.w(2.5), smooth=True, capstyle="round")
-        p.poly([0.65, -0.6, 0.78, -0.6, 0.72, -0.15, 0.58, -0.18], fill=BLUE, outline="")
+        p.line([-0.15, -0.5, 0.5, -0.35, 1.05, -0.55], fill=BLUE, width=p.w(3), smooth=True, capstyle="round")
+        p.poly([0.0, -0.5, 0.18, -0.48, 0.1, 0.05, -0.08, 0.02], fill=BLUE, outline="")
     elif kind["neck"] == "medal":
-        p.line([0.7, -0.6, 0.95, -0.25, 1.15, -0.55], fill=RED, width=p.w(0.8))
-        p.circle(0.95, -0.2, 0.13, fill=YELLOW, outline=DARK, width=thin)
-        p.star(0.95, -0.2, 0.08, ORANGE)
+        p.line([0.15, -0.5, 0.5, -0.05, 0.85, -0.5], fill=RED, width=p.w(0.9))
+        p.circle(0.5, 0.02, 0.15, fill=YELLOW, outline=DARK, width=thin)
+        p.star(0.5, 0.02, 0.09, ORANGE)
 
-    # Head.
-    p.poly([1.12, -1.4, 0.78, -1.95, 1.3, -1.5], fill=YELLOW, outline=DARK, width=thin)
-    p.poly([1.38, -1.5, 1.28, -2.0, 1.58, -1.45], fill=YELLOW, outline=DARK, width=thin)
-    p.poly([0.95, -1.2, 1.05, -1.5, 1.35, -1.58, 1.6, -1.38, 1.95, -1.3, 2.08, -1.08, 1.98, -0.86,
-            1.6, -0.82, 1.2, -0.8, 0.98, -0.95], fill=body, outline=DARK, width=lw, smooth=True)
-    p.line([1.55, -0.95, 1.8, -0.93, 2.0, -0.98], fill=DARK, width=thin, smooth=True)
-    p.circle(1.95, -1.12, 0.035, fill=DARK, outline="")
-    p.circle(1.55, -1.0, 0.07, fill=lighten(RED, 0.4), outline="")
+    # The big round head: little horns and ear fins behind it, a round snout, cheeks and big shiny eyes.
+    for hx, tip in ((0.3, -2.15), (0.95, -2.2)):
+        p.poly([hx - 0.17, -1.7, hx - 0.17, -1.7, hx + 0.02, tip, hx + 0.19, -1.72, hx + 0.19, -1.72],
+               fill=YELLOW, outline=darken(YELLOW, 0.4), width=thin, smooth=True)
+    p.poly([0.0, -1.35, -0.42, -1.55, -0.2, -1.05], fill=wing, outline=darken(wing, 0.4), width=thin, smooth=True)
+    p.oval(-0.12, -1.88, 1.6, -0.42, fill=body, **out)
+    p.oval(0.95, -1.12, 2.0, -0.48, fill=belly, **out)
+    p.circle(1.72, -0.92, 0.05, fill=line, outline="")
+    p.circle(1.88, -0.88, 0.04, fill=line, outline="")
+    p.arc(1.25, -0.95, 1.85, -0.6, 200, 120, style="arc", outline=line, width=lw)
+    p.circle(0.55, -0.82, 0.14, fill="#FF9EB5", outline="")
     if kind["face"] == "mask":
-        p.oval(1.05, -1.4, 1.62, -1.05, fill=RED, outline=DARK, width=thin)
+        p.oval(0.35, -1.62, 1.5, -1.08, fill=RED, outline=DARK, width=thin)
     iris = ITEM_BY_ID[look["eyes"]]["value"]
-    p.circle(1.3, -1.22, 0.16, fill=WHITE, outline=DARK, width=thin)
-    p.circle(1.33, -1.2, 0.1, fill=iris, outline="")
-    p.circle(1.35, -1.19, 0.05, fill=DARK, outline="")
-    p.circle(1.31, -1.25, 0.025, fill=WHITE, outline="")
+    for ex, er in ((0.68, 0.2), (1.18, 0.25)):
+        p.circle(ex, -1.33, er, fill=WHITE, outline=line, width=thin)
+        p.circle(ex + 0.04, -1.3, er * 0.72, fill=iris, outline="")
+        p.circle(ex + 0.05, -1.29, er * 0.42, fill=DARK, outline="")
+        p.circle(ex - 0.03, -1.4, er * 0.24, fill=WHITE, outline="")
+        p.circle(ex + 0.12, -1.22, er * 0.1, fill=WHITE, outline="")
     if kind["face"] in ("glasses", "sun"):
-        p.circle(1.3, -1.22, 0.22, outline=DARK, width=lw, fill=DARK if kind["face"] == "sun" else "")
-        p.line([1.08, -1.24, 0.98, -1.2], fill=DARK, width=lw)
+        lens = DARK if kind["face"] == "sun" else ""
+        p.circle(0.68, -1.33, 0.26, outline=DARK, width=lw, fill=lens)
+        p.circle(1.18, -1.33, 0.31, outline=DARK, width=lw, fill=lens)
+        p.line([0.94, -1.36, 0.87, -1.36], fill=DARK, width=lw)
 
     hat = kind["hat"] if kind["hat"] != "none" else "crown" if stage >= 5 else None
     if hat:
-        _draw_hat(p.sub(1.3, -1.5, 0.6), hat)
+        _draw_hat(p.sub(0.75, -1.8, 0.6), hat)
 
 
 def dragon_mouth(stage, cx, cy, scale=1.0, facing=1):
     """Canvas position of the mouth of a dragon drawn by draw_dragon with the same arguments."""
     u = dragon_unit(stage) * scale
-    return cx + facing * 2.2 * u, cy - 0.435 * u
+    return cx + facing * 2.1 * u, cy - 0.25 * u
 
 
 # ---------------------------------------------------------------- foods & chickens
@@ -2221,6 +2237,7 @@ def furniture_icon(canvas, item_id, size, look=None):
 
 
 ROOM_W, ROOM_H = 860, 440
+ROOM_ZOOM = 0.76  # the room is drawn in ROOM_W x ROOM_H and shown smaller
 FLOOR_Y = 240
 
 
@@ -2379,9 +2396,89 @@ def draw_wheel(canvas, cx, cy, r, offset):
     canvas.tag_raise("pointer")
 
 
+WHEEL_SPOT = (400, 247, 196)  # center and radius of the wheel on its 800x470 canvas
+
+
 def draw_wheel_pointer(canvas, cx, top):
     canvas.create_polygon(cx - 20, top - 26, cx + 20, top - 26, cx, top + 18, fill=RED, outline=DARK, width=3,
                           tags="pointer")
+
+def draw_menu_icon(canvas, kind, x, y, r):
+    """The little pictures on the menu tiles, drawn in a 20x20 box (r is half of it)."""
+    p = Pen(canvas, x, y, r / 10)
+    line = dict(outline=DARK, width=p.w(1.5))
+    if kind == "levels":  # a hill with a flag on top
+        p.poly([-10, 8, -6, -1, -2, -5, 3, 0, 6, -2, 10, 8], fill="#55EFC4", smooth=True, **line)
+        p.line([-2, -5, -2, -11], fill=DARK, width=p.w(2))
+        p.poly([-2, -11, 4, -9.5, -2, -8], fill=RED, **line)
+        p.circle(-5, 5, 1.2, fill=WHITE, outline="")
+        p.circle(1, 3, 1.2, fill=WHITE, outline="")
+    elif kind == "time":  # a stopwatch
+        p.rect(-2, -10.5, 2, -8, fill=GRAY, **line)
+        p.circle(0, 1, 8.5, fill=WHITE, outline=DARK, width=p.w(2))
+        p.arc(-7, -5.5, 7, 7.5, 90, -110, fill=lighten(RED, 0.4), outline="")
+        p.line([0, 1, 0, -5.5], fill=DARK, width=p.w(1.8), capstyle="round")
+        p.line([0, 1, 4, 3], fill=RED, width=p.w(1.8), capstyle="round")
+        p.circle(0, 1, 1.2, fill=DARK, outline="")
+    elif kind == "review":  # a page with a "try again" arrow
+        p.rect(-7, -9, 7, 9, fill=WHITE, **line)
+        for row in (-5, -2, 1):
+            p.line([-4.5, row, 4.5, row], fill=LIGHT_GRAY, width=p.w(1.2))
+        p.arc(-4, 0, 4, 8, 60, 260, style="arc", outline=ORANGE, width=p.w(2.5))
+        p.poly([1, 0, 5, 1.5, 1.5, 4], fill=ORANGE, outline="")
+    elif kind == "home":  # a house
+        p.rect(4, -8, 7, -3, fill="#A0522D", **line)
+        p.rect(-7, -1, 7, 9, fill="#FFEAA7", **line)
+        p.poly([-10, 0, 0, -9, 10, 0], fill=RED, **line)
+        p.rect(-5, 3, -1, 9, fill="#A0522D", **line)
+        p.rect(2, 2, 5.5, 5.5, fill="#81ECEC", **line)
+    elif kind == "market":  # a stall with a striped awning and fruit
+        for post in (-8.5, 8.5):
+            p.line([post, -5, post, 3], fill=DARK, width=p.w(1.5))
+        p.rect(-9.5, 2, 9.5, 9, fill="#E1B382", **line)
+        for i in range(5):
+            p.rect(-10 + 4 * i, -9, -6 + 4 * i, -4, fill=RED if i % 2 == 0 else WHITE, **line)
+        for fx, color in ((-5, RED), (0, ORANGE), (5, "#6AB04C")):
+            p.circle(fx, 0, 2.6, fill=color, outline=DARK, width=1)
+    elif kind == "challenges":  # a target with an arrow
+        for radius, color in ((9, RED), (6.5, WHITE), (4, RED), (1.8, WHITE)):
+            p.circle(0, 1, radius, fill=color, outline=DARK, width=1)
+        p.line([0, 1, 9, -8], fill=DARK, width=p.w(1.8))
+        p.poly([9, -8, 6, -8.5, 9.5, -11.5, 10, -10, 11.5, -9.5, 8.5, -6], fill=BLUE, outline="")
+    elif kind == "shop":  # a shopping bag
+        p.arc(-4, -9, 4, -1, 0, 180, style="arc", outline=DARK, width=p.w(2))
+        p.poly([-7, -4, 7, -4, 8.5, 9, -8.5, 9], fill=PINK, **line)
+        p.star(0, 2.5, 3.8, YELLOW)
+    elif kind == "leaderboard":  # a podium with a crown
+        for x1, top, color, place in ((-3, -1, GOLD, "1"), (3, 2, "#CD7F32", "3"), (-9, 2, "#C0C0C0", "2")):
+            p.rect(x1, top, x1 + 6, 9, fill=color, **line)
+            canvas.create_text(*p.pt(x1 + 3, (top + 9) / 2), text=place, font=font(max(8, round(r * 0.32))),
+                               fill=DARK)
+        p.poly([-3, -3, -3, -8, -1.5, -5.5, 0, -9, 1.5, -5.5, 3, -8, 3, -3], fill=GOLD, **line)
+    elif kind == "map":  # the times table as colored squares
+        colors = [BOX_COLORS[i] for i in (4, 3, 2, 3, 0, 4, 1, 2, 3)]
+        for i, color in enumerate(colors):
+            cx, cy = -6 + 6 * (i % 3), -6 + 6 * (i // 3)
+            p.rect(cx - 2.6, cy - 2.6, cx + 2.6, cy + 2.6, fill=color, outline=DARK, width=1)
+        canvas.create_text(x, y, text="\u00D7", font=font(max(8, round(r * 0.5))), fill=DARK)
+    elif kind == "achievements":  # a medal
+        p.poly([-5, -10, -1, -10, 2, -2, -2, -2], fill=BLUE, outline="")
+        p.poly([5, -10, 1, -10, -2, -2, 2, -2], fill=RED, outline="")
+        p.circle(0, 3, 6.5, fill=GOLD, **line)
+        p.star(0, 3, 3.8, YELLOW)
+    elif kind == "wheel":  # a small wheel of fortune
+        seg = 360 / len(WHEEL_PRIZES)
+        for i, prize in enumerate(WHEEL_PRIZES):
+            p.arc(-9, -8, 9, 10, i * seg, seg, fill=prize["color"], outline=WHITE, width=1)
+        p.circle(0, 1, 2.2, fill=WHITE, **line)
+        p.poly([-2.5, -11, 2.5, -11, 0, -6], fill=RED, **line)
+    elif kind == "players":  # two kids
+        for kx, shirt, hair in ((-4.5, BLUE, "#6D4C41"), (4.5, PINK, "#F0932B")):
+            p.arc(kx - 5, 2, kx + 5, 14, 0, 180, fill=shirt, **line)
+            p.circle(kx, -3, 4, fill="#FAD7A0", **line)
+            p.arc(kx - 4, -7, kx + 4, 0, 0, 180, fill=hair, outline="")
+            p.circle(kx - 1.4, -2.5, 0.6, fill=DARK, outline="")
+            p.circle(kx + 1.4, -2.5, 0.6, fill=DARK, outline="")
 
 
 def slot_at(x, y):
@@ -2401,11 +2498,11 @@ def slot_at(x, y):
 # ======================================================================
 
 W, H = 820, 470
-WINDOW_SIZE = "900x720"
-SMALL_SCREEN = 600  # screens narrower than this (phones) get the compact game screen
-PANEL_W = 130  # the column beside the game on the compact screen
-COMPACT_PAD = 6
-COMPACT_SIZE = "%dx%d" % (W + PANEL_W + 3 * COMPACT_PAD, H + 2 * COMPACT_PAD)
+# One wide window for every device: a phone held sideways shows all of it without scrolling.
+# Every screen keeps its title, details and back button in a column (PANEL_W wide) on the right.
+PANEL_W = 130
+PAD = 6
+WINDOW_W, WINDOW_H = W + PANEL_W + 3 * PAD, H + 2 * PAD
 FRAME_MS = 30
 BANNER_H = 80
 DRAGON_UNIT = 24
@@ -2415,7 +2512,6 @@ MESSAGE_FONT = font(30)
 class Mission:
     choices = 4
     hint = ""
-    short_hint = ""  # shown instead of the hint on small (phone) screens, where there is no keyboard
 
     def __init__(self, app, canvas, profile, on_pick):
         self.app = app
@@ -2518,8 +2614,7 @@ class Mission:
 class Invaders(Mission):
     """Chicken-Invaders style: shoot fire at the chicken holding the right answer."""
     choices = 4
-    hint = "זזים עם החצים או העכבר, יורים אש עם רווח או קליק. פוגעים בתרנגולת עם התשובה הנכונה!"
-    short_hint = "לוחצים על התרנגולת עם התשובה הנכונה כדי לירות עליה!"
+    hint = "לוחצים על התרנגולת עם התשובה הנכונה כדי לירות עליה!"
     CHICKEN_R = 36
     DESCENT = 0.28
     DANGER_Y = H - 150
@@ -2653,8 +2748,7 @@ class Invaders(Mission):
 class Feast(Mission):
     """The dragon walks around a picnic and eats the food showing the right answer."""
     choices = 5
-    hint = "זזים עם החצים או לוחצים על המקום שאליו הדרקון ילך. אוכלים את המאכל עם התשובה הנכונה!"
-    short_hint = "לוחצים על המאכל עם התשובה הנכונה והדרקון ילך לאכול אותו!"
+    hint = "לוחצים על המאכל עם התשובה הנכונה והדרקון ילך לאכול אותו!"
     FOOD_R = 30
     SPEED = 7
 
@@ -2803,9 +2897,7 @@ class Pizza(Mission):
     """The dragon runs a pizzeria: the customer pays up front, the dragon buys each ingredient
     (quantity x price) from the cash box, and what is left when the pizza is ready is the profit."""
     choices = 4
-    hint = ("הלקוח משלם מראש. קונים מהקופה את המרכיבים: לוחצים על התשובה הנכונה (או 1-4). "
-            "מה שנשאר בקופה בסוף - הרווח שלכם!")
-    short_hint = "קונים מרכיבים מהקופה: לוחצים על התשובה הנכונה. מה שנשאר - הרווח שלכם!"
+    hint = "קונים מרכיבים מהקופה: לוחצים על התשובה הנכונה. מה שנשאר - הרווח שלכם!"
     PIZZA_X, PIZZA_Y, PIZZA_R = 430, 262, 105
     BUTTON_Y = H - 42
 
@@ -2979,18 +3071,110 @@ def label(parent, text, size=18, color=DARK, bg=None, bold=True, **kw):
                     bg=bg or parent["bg"], **kw)
 
 
-class ClickLabel(tk.Label):
-    """Colored button (tk.Button ignores background colors on macOS)."""
+def round_rect(canvas, x1, y1, x2, y2, r, **kw):
+    """A rectangle with round corners (each corner point is doubled so the sides stay straight)."""
+    r = min(r, (x2 - x1) / 2, (y2 - y1) / 2)
+    pts = [x1 + r, y1, x1 + r, y1, x2 - r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y1 + r, x2, y2 - r,
+           x2, y2 - r, x2, y2, x2 - r, y2, x2 - r, y2, x1 + r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y2 - r,
+           x1, y1 + r, x1, y1 + r, x1, y1]
+    return canvas.create_polygon(pts, smooth=True, **kw)
 
-    def __init__(self, parent, text, command, color=PURPLE, size=20, **kw):
-        kw.setdefault("padx", 20)
-        kw.setdefault("pady", 10)
-        super().__init__(parent, text=text, bg=color, fg=WHITE, font=font(size),
-                         cursor="hand2", **kw)
-        self.color = color
+
+def puffy_rect(canvas, x1, y1, x2, y2, color, r=18):
+    """A soft, toy-like button shape: a darker shadow under it and a shine on top."""
+    round_rect(canvas, x1, y1 + 4, x2, y2, r, fill=darken(color, 0.25), outline="")
+    round_rect(canvas, x1, y1, x2, y2 - 4, r, fill=color, outline="")
+    round_rect(canvas, x1 + 6, y1 + 3, x2 - 6, y1 + (y2 - y1) * 0.42, r * 0.7, fill=lighten(color, 0.16),
+               outline="")
+
+
+class ClickLabel(tk.Canvas):
+    """A round, puffy button with white text (tk.Button ignores background colors on macOS).
+    width is the least width in digits; box=(w, h) gives it a fixed size."""
+
+    def __init__(self, parent, text, command, color=PURPLE, size=20, padx=20, pady=10, width=None, box=None):
+        if box:
+            w, h = box
+        else:
+            f = tkfont.Font(family=FONT, size=size, weight="bold")
+            lines = text.split("\n")
+            text_w = max(f.measure(line) for line in lines)
+            if width:
+                text_w = max(text_w, f.measure("0") * width)
+            w, h = text_w + 2 * padx, f.metrics("linespace") * len(lines) + 2 * pady + 4
+        super().__init__(parent, width=w, height=h, bg=parent["bg"], highlightthickness=0, cursor="hand2")
+        self.w, self.h, self.text, self.size, self.color = w, h, text, size, color
+        self.paint(color)
         self.bind("<Button-1>", lambda _e: command())
-        self.bind("<Enter>", lambda _e: self.config(bg=lighten(self.color)))
-        self.bind("<Leave>", lambda _e: self.config(bg=self.color))
+        self.bind("<Enter>", lambda _e: self.paint(lighten(self.color, 0.15)))
+        self.bind("<Leave>", lambda _e: self.paint(self.color))
+
+    def paint(self, color):
+        self.delete("all")
+        puffy_rect(self, 1, 1, self.w - 1, self.h - 1, color, min(18, self.h / 2))
+        self.content()
+
+    def content(self):
+        self.create_text(self.w / 2, (self.h - 4) / 2 + 1, text=self.text, font=font(self.size), fill=WHITE,
+                         justify="center")
+
+
+class IconButton(ClickLabel):
+    """A menu tile: a picture (see draw_menu_icon), a short caption and maybe a little badge."""
+
+    def __init__(self, parent, kind, text, command, color, badge=None, box=(164, 102)):
+        self.kind, self.badge = kind, badge
+        super().__init__(parent, text, command, color=color, size=15, box=box)
+
+    def content(self):
+        w, h = self.w, self.h - 4
+        self.create_oval(w / 2 - h * 0.36, h * 0.07, w / 2 + h * 0.36, h * 0.79, fill=lighten(self.color, 0.55),
+                         outline="")
+        draw_menu_icon(self, self.kind, w / 2, h * 0.43, h * 0.3)
+        self.create_text(w / 2, h - 13, text=self.text, font=font(self.size), fill=WHITE)
+        if self.badge is not None:
+            self.create_oval(8, 8, 46, 36, fill=WHITE, outline=darken(self.color, 0.2), width=2)
+            self.create_text(27, 22, text=str(self.badge), font=font(12), fill=darken(self.color, 0.3))
+
+
+class ZoomCanvas(tk.Canvas):
+    """A canvas showing a drawing made for a bigger canvas, shrunk by zoom. Clicks: divide event.x/y by zoom."""
+
+    def __init__(self, parent, width, height, zoom, **kw):
+        super().__init__(parent, width=round(width * zoom), height=round(height * zoom), **kw)
+        self.zoom = zoom
+
+    def _zoomed(self, kind, args, kw):
+        flat = []
+        for arg in args:
+            flat.extend(arg if isinstance(arg, (list, tuple)) else [arg])
+        if "font" in kw:
+            family, size, *rest = kw["font"]
+            kw["font"] = (family, max(7, round(size * self.zoom)), *rest)
+        if kind != "text" and "width" in kw:
+            kw["width"] = max(1, kw["width"] * self.zoom)
+        return getattr(super(), "create_" + kind)([v * self.zoom for v in flat], **kw)
+
+    def create_line(self, *args, **kw):
+        return self._zoomed("line", args, kw)
+
+    def create_polygon(self, *args, **kw):
+        return self._zoomed("polygon", args, kw)
+
+    def create_rectangle(self, *args, **kw):
+        return self._zoomed("rectangle", args, kw)
+
+    def create_oval(self, *args, **kw):
+        return self._zoomed("oval", args, kw)
+
+    def create_arc(self, *args, **kw):
+        return self._zoomed("arc", args, kw)
+
+    def create_text(self, *args, **kw):
+        return self._zoomed("text", args, kw)
+
+    def move(self, tag_or_id, dx, dy):
+        super().move(tag_or_id, dx * self.zoom, dy * self.zoom)
 
 
 def dragon_canvas(parent, profile, size, stage=None, look=None, bg=None):
@@ -3007,7 +3191,7 @@ def item_tile(parent, draw, lines, border, on_click, size=110):
     tile = tk.Frame(parent, bg=WHITE, cursor="hand2", highlightbackground=border, highlightthickness=4)
     canvas = tk.Canvas(tile, width=size, height=size, bg=WHITE, highlightthickness=0)
     draw(canvas)
-    parts = [canvas] + [label(tile, text, text_size, color, bg=WHITE, wraplength=max(size + 20, 120))
+    parts = [canvas] + [label(tile, text, text_size, color, bg=WHITE, wraplength=max(size + 20, 100))
                         for text, text_size, color in lines]
     for part in parts:
         part.pack()
@@ -3102,9 +3286,8 @@ class App(tk.Tk):
         if os.name == "nt":
             self.tk.call("tk", "scaling", 96 / 72)  # same text size relative to the drawings as on a Mac
         self.title("דרקון הכפל")
-        self.geometry(WINDOW_SIZE)
-        self.window_size = WINDOW_SIZE
-        self.minsize(820, 680)
+        self.geometry("%dx%d" % (WINDOW_W, WINDOW_H))
+        self.minsize(WINDOW_W, WINDOW_H)
         self.configure(bg=BG)
         self.storage = Storage(DATA_FILE)
         self.data = self.storage.load()
@@ -3138,11 +3321,7 @@ class App(tk.Tk):
         mission, self.mission = self.mission, None
         return mission.close() if mission else []
 
-    def small_screen(self):
-        """A phone (in the browser version): too small for the regular layout of the game screen."""
-        return min(self.winfo_screenwidth(), self.winfo_screenheight()) < SMALL_SCREEN
-
-    def new_screen(self, compact=False):
+    def new_screen(self):
         self.close_mission()
         for job in self._jobs:
             self.after_cancel(job)
@@ -3152,14 +3331,24 @@ class App(tk.Tk):
         self._bound = set()
         if self.screen is not None:
             self.screen.destroy()
-        size = COMPACT_SIZE if compact else WINDOW_SIZE
-        if size != self.window_size:  # only on phones; a desktop window keeps the size the player gave it
-            self.geometry(size)
-            self.window_size = size
         self.screen = tk.Frame(self, bg=BG)
-        self.screen.pack(fill="both", expand=True, padx=COMPACT_PAD if compact else 20,
-                         pady=COMPACT_PAD if compact else 15)
+        self.screen.pack(fill="both", expand=True, padx=PAD, pady=PAD)
         return self.screen
+
+    def page(self, title, color, subtitle=None, back=None, back_text="חזרה", width=PANEL_W):
+        """A new screen with its title, subtitle and back button in a column on the right.
+        Returns (side, body): more details go in the side column, the screen itself in the body."""
+        s = self.new_screen()
+        side = tk.Frame(s, bg=BG)
+        side.pack(side="right", fill="y", padx=(PAD, 0))
+        ClickLabel(side, back_text, back or self.show_menu, color=GRAY, size=15, padx=14, pady=6).pack(
+            side="bottom", pady=(4, 0))
+        label(side, title, 22, color, wraplength=width, justify="center").pack(pady=(2, 0))
+        if subtitle:
+            label(side, subtitle, 12, bold=False, wraplength=width, justify="center").pack(pady=(2, 0))
+        body = tk.Frame(s, bg=BG)
+        body.pack(side="left", fill="both", expand=True)
+        return side, body
 
     def save(self):
         self.storage.save(self.data)
@@ -3169,41 +3358,65 @@ class App(tk.Tk):
         self.save()
         self.destroy()
 
-    def back_button(self, parent, text="חזרה לתפריט", command=None):
-        btn = ClickLabel(parent, text, command or self.show_menu, color=GRAY, size=16)
-        btn.pack(side="bottom", pady=10)
-        return btn
+    def ask_to_buy(self, title, price, draw, action, can_buy=True):
+        """Pop up "do you want to buy ...?" over the screen and call action() only on yes.
+        Without can_buy (too few coins etc.) action() runs at once to explain why not."""
+        if not can_buy:
+            action()
+            return
+        overlay = tk.Frame(self.screen, bg=DIM)
+        overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
+        card = tk.Frame(overlay, bg=WHITE, highlightbackground=PURPLE, highlightthickness=5, padx=30, pady=12)
+        card.place(relx=0.5, rely=0.5, anchor="center")
+        canvas = tk.Canvas(card, width=130, height=130, bg=WHITE, highlightthickness=0)
+        draw(canvas)
+        canvas.pack()
+        label(card, "האם אתם רוצים לקנות את %s?" % title, 20, PURPLE, bg=WHITE).pack(pady=(4, 0))
+        label(card, "המחיר: %d מטבעות (יש לכם %d)" % (price, self.profile["coins"]), 15, DARK, bg=WHITE,
+              bold=False).pack(pady=(2, 10))
+        row = tk.Frame(card, bg=WHITE)
+        row.pack()
+
+        def answer(yes):
+            overlay.destroy()
+            if yes:
+                action()
+
+        ClickLabel(row, "כן, לקנות!", lambda: answer(True), color=GREEN, size=18).pack(side="right", padx=8)
+        ClickLabel(row, "לא, תודה", lambda: answer(False), color=RED, size=18).pack(side="right", padx=8)
 
     def stat_tile(self, parent, value, caption, color):
-        tile = tk.Frame(parent, bg=WHITE, padx=16, pady=8, highlightbackground=color,
-                        highlightthickness=3)
-        label(tile, str(value), 26, color).pack()
-        label(tile, caption, 13, DARK, bold=False).pack()
+        tile = tk.Frame(parent, bg=WHITE, padx=8, pady=1, highlightbackground=color, highlightthickness=3)
+        label(tile, str(value), 18, color, bg=WHITE).pack()
+        label(tile, caption, 11, DARK, bg=WHITE, bold=False).pack()
         return tile
 
     # ---------- login ----------
     def show_login(self):
         s = self.new_screen()
-        label(s, "דרקון הכפל", 52, PURPLE).pack(pady=(10, 0))
-        label(s, "מגדלים דרקון בעזרת לוח הכפל!", 20).pack()
-        dragon_canvas(s, None, 200, stage=3, look=default_look()).pack()
+        logo = tk.Frame(s, bg=BG)
+        logo.pack(side="right", fill="y", expand=True)
+        label(logo, "דרקון הכפל", 46, PURPLE).pack(pady=(20, 0))
+        label(logo, "מגדלים דרקון בעזרת\nכפל, חילוק ושברים!", 18, justify="center").pack()
+        dragon_canvas(logo, None, 250, stage=3, look=default_look()).pack()
 
+        who = tk.Frame(s, bg=BG)
+        who.pack(side="left", fill="y", expand=True)
         players = sorted(self.data["players"])
         if players:
-            label(s, "מי משחק היום?", 22).pack(pady=(10, 5))
-            grid = tk.Frame(s, bg=BG)
+            label(who, "מי משחק היום?", 22, PURPLE).pack(pady=(20, 5))
+            grid = tk.Frame(who, bg=BG)
             grid.pack()
             for i, name in enumerate(players[:9]):
                 ClickLabel(grid, name, lambda n=name: self.select_player(n),
-                           color=CONFETTI_COLORS[i % len(CONFETTI_COLORS)], size=18,
-                           width=10).grid(row=i // 3, column=2 - i % 3, padx=6, pady=6)
-
-        label(s, "שחקן חדש? כתבו את השם שלכם:", 18).pack(pady=(20, 5))
-        row = tk.Frame(s, bg=BG)
+                           color=CONFETTI_COLORS[i % len(CONFETTI_COLORS)], size=17, width=8,
+                           pady=6).grid(row=i // 3, column=2 - i % 3, padx=4, pady=3)
+        label(who, "שחקן חדש? כתבו את השם שלכם:", 17).pack(pady=(18 if players else 120, 5))
+        row = tk.Frame(who, bg=BG)
         row.pack()
-        entry = tk.Entry(row, font=font(22), width=14, justify="right")
+        entry = tk.Entry(row, font=font(20), width=12, justify="right")
         ClickLabel(row, "יאללה!", lambda: self.create_player(entry.get()),
-                   color=GREEN, size=18).pack(side="left", padx=8)
+                   color=GREEN, size=17, pady=6).pack(side="left", padx=8)
         entry.pack(side="left")
         entry.focus_set()
         self.bind_key("<Return>", lambda _e: self.create_player(entry.get()))
@@ -3234,18 +3447,17 @@ class App(tk.Tk):
             self.show_menu()
 
     def show_color_picker(self):
-        s = self.new_screen()
-        label(s, "איזה צבע יהיה הדרקון שלך?", 34, PURPLE).pack(pady=(20, 5))
-        label(s, "אפשר להחליף צבע מתי שרוצים בחנות של הדרקון", 16, bold=False).pack(pady=(0, 15))
-        grid = tk.Frame(s, bg=BG)
-        grid.pack()
+        _side, body = self.page("איזה צבע יהיה הדרקון שלך?", PURPLE, "אפשר להחליף צבע מתי שרוצים בחנות של הדרקון",
+                                back_text="אחר כך")
+        grid = tk.Frame(body, bg=BG)
+        grid.pack(expand=True)
         for i, item_id in enumerate(STARTER_COLORS):
             look = dict(self.profile["dragon"], color=item_id)
-            tile = tk.Frame(grid, bg=WHITE, padx=10, pady=6, cursor="hand2",
+            tile = tk.Frame(grid, bg=WHITE, padx=10, pady=2, cursor="hand2",
                             highlightbackground=ITEM_BY_ID[item_id]["value"][0], highlightthickness=4)
-            tile.grid(row=i // 3, column=2 - i % 3, padx=12, pady=12)
-            parts = [dragon_canvas(tile, self.profile, 190, stage=2, look=look),
-                     label(tile, ITEM_BY_ID[item_id]["title"], 20)]
+            tile.grid(row=i // 3, column=2 - i % 3, padx=10, pady=6)
+            parts = [dragon_canvas(tile, self.profile, 160, stage=2, look=look),
+                     label(tile, ITEM_BY_ID[item_id]["title"], 17)]
             for part in parts:
                 part.pack()
             for widget in [tile] + parts:
@@ -3265,41 +3477,38 @@ class App(tk.Tk):
         if update_vitals(p):
             self.sleeping = True
         ensure_challenges(p)
-        header = tk.Frame(s, bg=BG)
-        header.pack(fill="x")
-        canvas = dragon_canvas(header, p, 190)
+        info = tk.Frame(s, bg=BG)
+        info.pack(side="right", fill="y", padx=(PAD, 0))
+        pictures = tk.Frame(info, bg=BG)
+        pictures.pack()
+        canvas = dragon_canvas(pictures, p, 160)
         canvas.config(cursor="hand2")
         canvas.bind("<Button-1>", lambda _e: self.show_shop())
-        canvas.pack(side="left", padx=(20, 0))
+        canvas.pack(side="right")
         self._bob(canvas, 1)
         if p["pet"]:
-            pet = tk.Canvas(header, width=100, height=190, bg=BG, highlightthickness=0, cursor="hand2")
-            draw_pet(pet, p["pet"], 50, 170, 1.1, -1)
+            pet = tk.Canvas(pictures, width=80, height=160, bg=BG, highlightthickness=0, cursor="hand2")
+            draw_pet(pet, p["pet"], 40, 145, 0.9, -1)
             pet.bind("<Button-1>", lambda _e: self.show_market("pet"))
-            pet.pack(side="left")
+            pet.pack(side="right")
             self._bob(pet, -1)
-
-        info = tk.Frame(header, bg=BG)
-        info.pack(side="right", fill="x", expand=True)
-        label(info, "שלום, %s!" % p["name"], 30, PURPLE).pack(anchor="e")
-        label(info, "הדרקון שלך: " + rank, 20, GREEN).pack(anchor="e", pady=2)
+        label(info, "שלום, %s!" % p["name"], 22, PURPLE).pack()
+        label(info, "הדרקון שלך: " + rank, 15, GREEN).pack()
         if high is not None:
-            bar = tk.Canvas(info, width=360, height=24, bg=LIGHT_GRAY, highlightthickness=0)
-            bar.pack(anchor="e", pady=4)
-            fill = 360 * (p["total_score"] - low) / (high - low)
-            bar.create_rectangle(360 - fill, 0, 360, 24, fill=YELLOW, outline="")
-            label(info, "עוד %d נקודות והדרקון יגדל!" % (high - p["total_score"]), 15,
-                  bold=False).pack(anchor="e")
+            bar = tk.Canvas(info, width=230, height=18, bg=BG, highlightthickness=0)
+            bar.pack(pady=3)
+            round_rect(bar, 0, 0, 230, 18, 9, fill=LIGHT_GRAY, outline="")
+            fill = max(18, 230 * (p["total_score"] - low) / (high - low))
+            round_rect(bar, 230 - fill, 0, 230, 18, 9, fill=YELLOW, outline="")
+            label(info, "עוד %d נקודות והדרקון יגדל!" % (high - p["total_score"]), 12, bold=False).pack()
         else:
-            label(info, "הדרקון הגיע לדרגה הכי גבוהה!", 15).pack(anchor="e")
-        vitals_panel(info, p, columns=2, bar_width=100).pack(anchor="e", pady=(6, 0))
-        needs = low_vitals(p)
-        if needs:
-            ClickLabel(s, "הדרקון %s! בלי טיפול הוא ירוויח רק חצי מטבעות - לחצו כאן לשוק" % " ו".join(needs),
-                       self.show_market, color=RED, size=15, padx=10, pady=4).pack(pady=(4, 0))
+            label(info, "הדרקון הגיע לדרגה הכי גבוהה!", 12).pack()
+        vitals_panel(info, p, bar_width=110, size=12).pack(pady=(6, 0))
 
-        stats = tk.Frame(s, bg=BG)
-        stats.pack(pady=6)
+        body = tk.Frame(s, bg=BG)
+        body.pack(side="left", fill="both", expand=True)
+        stats = tk.Frame(body, bg=BG)
+        stats.pack(pady=(0, 2))
         tiles = [
             (p["total_score"], "נקודות", PURPLE),
             (p["coins"], "מטבעות", ORANGE),
@@ -3308,30 +3517,33 @@ class App(tk.Tk):
             ("%d/%d" % (mastered_count(p), len(ALL_FACT_KEYS)), "תרגילים בשליטה", GREEN),
         ]
         for value, caption, color in tiles:
-            self.stat_tile(stats, value, caption, color).pack(side="right", padx=6)
+            self.stat_tile(stats, value, caption, color).pack(side="right", padx=4)
+        needs = low_vitals(p)
+        if needs:
+            ClickLabel(body, "הדרקון %s! לחצו כאן לשוק" % " ו".join(needs), self.show_market, color=RED,
+                       size=14, padx=14, pady=3).pack(pady=(2, 0))
 
         weak = len(weak_facts(p))
         done = sum(ch["done"] for ch in p["challenges"].values())
         buttons = [
-            ("מסע השלבים", self.show_levels, PURPLE),
-            ("נגד השעון", lambda: self.show_game_picker(MODE_TIME), RED),
-            ("חזרה על טעויות (%d)" % weak, lambda: self.show_game_picker(MODE_REVIEW), ORANGE),
-            ("הבית של הדרקון", self.show_home, "#6C5CE7"),
-            ("השוק", self.show_market, "#E17055"),
-            ("אתגרים (%d/%d)" % (done, len(p["challenges"])), self.show_challenges, "#0984E3"),
-            ("החנות של הדרקון", self.show_shop, "#00A8A8"),
-            ("לוח האלופים", self.show_leaderboard, "#D35400"),
-            ("מפת הכפל שלי", self.show_map, BLUE),
-            ("ההישגים שלי (%d/%d)" % (len(p["achievements"]), len(ACHIEVEMENTS)),
-             self.show_achievements, PINK),
-            ("גלגל המזל!" if can_spin(p) else "גלגל המזל (מחר)", self.show_wheel, "#B8860B"),
-            ("החלפת שחקן", self.show_login, GRAY),
+            ("levels", "מסע השלבים", self.show_levels, PURPLE, None),
+            ("time", "נגד השעון", lambda: self.show_game_picker(MODE_TIME), RED, None),
+            ("review", "חזרה על טעויות", lambda: self.show_game_picker(MODE_REVIEW), ORANGE, weak),
+            ("home", "הבית", self.show_home, "#6C5CE7", None),
+            ("market", "השוק", self.show_market, "#E17055", None),
+            ("challenges", "אתגרים", self.show_challenges, "#0984E3", "%d/%d" % (done, len(p["challenges"]))),
+            ("shop", "החנות", self.show_shop, "#00A8A8", None),
+            ("leaderboard", "האלופים", self.show_leaderboard, "#D35400", None),
+            ("map", "מפת הכפל", self.show_map, BLUE, None),
+            ("achievements", "הישגים", self.show_achievements, PINK,
+             "%d/%d" % (len(p["achievements"]), len(ACHIEVEMENTS))),
+            ("wheel", "גלגל המזל", self.show_wheel, "#B8860B", "!" if can_spin(p) else None),
+            ("players", "החלפת שחקן", self.show_login, GRAY, None),
         ]
-        grid = tk.Frame(s, bg=BG)
-        grid.pack(pady=6)
-        for i, (text, cmd, color) in enumerate(buttons):
-            ClickLabel(grid, text, cmd, color=color, size=17, width=15, pady=8).grid(
-                row=i // 3, column=2 - i % 3, padx=7, pady=5)
+        grid = tk.Frame(body, bg=BG)
+        grid.pack(expand=True)
+        for i, (kind, text, cmd, color, badge) in enumerate(buttons):
+            IconButton(grid, kind, text, cmd, color, badge).grid(row=i // 4, column=3 - i % 4, padx=3, pady=2)
 
     def _bob(self, canvas, direction):
         if not canvas.winfo_exists():
@@ -3342,17 +3554,15 @@ class App(tk.Tk):
     # ---------- levels ----------
     def show_levels(self):
         p = self.profile
-        s = self.new_screen()
-        label(s, "מסע השלבים", 36, PURPLE).pack()
-        label(s, "עונים נכון על 7 מתוך 10 כדי לפתוח את השלב הבא", 16, bold=False).pack(pady=(0, 10))
-        grid = tk.Frame(s, bg=BG)
-        grid.pack(pady=5)
+        _side, body = self.page("מסע השלבים", PURPLE, "עונים נכון על 7 מתוך 10 כדי לפתוח את השלב הבא")
+        grid = tk.Frame(body, bg=BG)
+        grid.pack(expand=True)
         for i, level in enumerate(LEVELS):
             unlocked = is_level_unlocked(p, i)
             stars = level_stars(p, i)
             color = CONFETTI_COLORS[i % len(CONFETTI_COLORS)] if unlocked else LIGHT_GRAY
-            tile = tk.Frame(grid, bg=color, width=230, height=130, cursor="hand2" if unlocked else "")
-            tile.grid(row=i // 3, column=2 - i % 3, padx=10, pady=10)
+            tile = tk.Frame(grid, bg=color, width=230, height=132, cursor="hand2" if unlocked else "")
+            tile.grid(row=i // 3, column=2 - i % 3, padx=8, pady=6)
             tile.pack_propagate(False)
             fg = WHITE if unlocked else GRAY
             parts = [
@@ -3366,7 +3576,6 @@ class App(tk.Tk):
             if unlocked:
                 for widget in [tile] + parts:
                     widget.bind("<Button-1>", lambda _e, idx=i: self.show_game_picker(MODE_LEVEL, idx))
-        self.back_button(s)
 
     # ---------- choosing a game ----------
     GAMES = [
@@ -3379,40 +3588,35 @@ class App(tk.Tk):
         if not Round(self.profile, mode, level_index).has_questions():
             messagebox.showinfo("דרקון הכפל", "אין טעויות לחזור עליהן!\nאיזה יופי, תמשיכו לשחק בשלבים.")
             return
-        s = self.new_screen()
-        label(s, "איזה משחק נשחק?", 36, PURPLE).pack(pady=(10, 0))
         if mode == MODE_LEVEL:
             subtitle = "שלב %d: %s" % (level_index + 1, LEVELS[level_index]["title"])
         elif mode == MODE_TIME:
             subtitle = "נגד השעון - כמה תספיקו בדקה?"
         else:
             subtitle = "חזרה על טעויות"
-        label(s, subtitle, 20, DARK, bold=False).pack(pady=(0, 10))
+        side, body = self.page("איזה משחק נשחק?", PURPLE, subtitle,
+                               back=self.show_levels if mode == MODE_LEVEL else self.show_menu)
         if mode != MODE_REVIEW:
-            topics = tk.Frame(s, bg=BG)
-            topics.pack()
-            label(topics, "מה מתרגלים?", 18).pack(side="right", padx=8)
+            label(side, "מה מתרגלים?", 15).pack(pady=(12, 2))
             for topic, title in TOPICS:
-                ClickLabel(topics, title, lambda t=topic: self.choose_topic(t, mode, level_index),
-                           color=PURPLE if topic == self.profile["topic"] else GRAY, size=17,
-                           padx=16, pady=5).pack(side="right", padx=3)
-        row = tk.Frame(s, bg=BG)
-        row.pack(pady=10)
+                ClickLabel(side, title, lambda t=topic: self.choose_topic(t, mode, level_index),
+                           color=PURPLE if topic == self.profile["topic"] else GRAY, size=15, width=5,
+                           pady=4).pack(pady=2)
+        row = tk.Frame(body, bg=BG)
+        row.pack(expand=True)
         for mission, color, desc in self.GAMES:
-            tile = tk.Frame(row, bg=color, width=270, height=320, cursor="hand2")
-            tile.pack(side="right", padx=12)
+            tile = tk.Frame(row, bg=color, width=250, height=330, cursor="hand2")
+            tile.pack(side="right", padx=6)
             tile.pack_propagate(False)
             canvas = tk.Canvas(tile, width=230, height=170, bg=WHITE, highlightthickness=0)
             self._game_preview(canvas, mission)
             parts = [canvas, label(tile, MISSIONS[mission], 20, WHITE, bg=color),
-                     label(tile, desc, 14, WHITE, bg=color, bold=False, wraplength=240, justify="center")]
-            parts[0].pack(pady=(15, 8))
+                     label(tile, desc, 14, WHITE, bg=color, bold=False, wraplength=230, justify="center")]
+            parts[0].pack(pady=(10, 8))
             for part in parts[1:]:
                 part.pack(pady=3)
             for widget in [tile] + parts:
                 widget.bind("<Button-1>", lambda _e, m=mission: self.start_round(mode, level_index, m))
-        back = self.show_levels if mode == MODE_LEVEL else self.show_menu
-        self.back_button(s, "חזרה", back)
 
     def choose_topic(self, topic, mode, level_index):
         self.profile["topic"] = topic
@@ -3447,16 +3651,11 @@ class App(tk.Tk):
             return
         self.round = rnd
         self.results = []
-        self.compact = self.small_screen()
-        s = self.new_screen(self.compact)
+        s = self.new_screen()
         cls = MISSION_CLASSES[mission]
         self._round_header(s, cls)
         canvas = tk.Canvas(s, width=W, height=H, highlightthickness=0)
-        if self.compact:
-            canvas.pack(side="left")
-        else:
-            canvas.pack(pady=4)
-            label(s, cls.hint, 13, DARK, bold=False).pack()
+        canvas.pack(side="left")
         self.mission = cls(self, canvas, self.profile, self._mission_pick)
         if mode == MODE_TIME:
             self.deadline = time.time() + TIME_ATTACK_SECONDS
@@ -3464,56 +3663,32 @@ class App(tk.Tk):
         self._mission_next()
 
     def _round_header(self, s, cls):
-        """Exit button, score, streak, title and progress: a row above the game, or on a phone a column
-        beside it, so that the game itself fills the height of the screen."""
-        rnd, compact = self.round, self.compact
+        """The column beside the game: score, streak, title, progress, how to play and the exit button."""
+        rnd = self.round
         if rnd.mode == MODE_LEVEL:
             title = "שלב %d" % (rnd.level_index + 1)
-            if not compact:
-                title += ": " + LEVELS[rnd.level_index]["title"]
         elif rnd.mode == MODE_TIME:
             title = "נגד השעון!"
         else:
             title = "חזרה על טעויות"
         if rnd.mode != MODE_REVIEW:
-            title += ("\n" if compact else " - ") + TOPIC_NAMES[rnd.topic]
-        if not compact:
-            title += " - " + MISSIONS[rnd.mission]
+            title += "\n" + TOPIC_NAMES[rnd.topic]
 
         top = tk.Frame(s, bg=BG)
-        if compact:
-            top.pack(side="right", fill="y", padx=(COMPACT_PAD, 0))
-        else:
-            top.pack(fill="x")
-        leave = ClickLabel(top, "יציאה", self.quit_round, color=GRAY, size=14)
-        score_box = tk.Frame(top, bg=BG)
-        self.score_lbl = label(score_box, "0", 26, PURPLE)
+        top.pack(side="right", fill="y", padx=(PAD, 0))
+        ClickLabel(top, "יציאה", self.quit_round, color=GRAY, size=14).pack(side="bottom", pady=(4, 0))
+        self.score_lbl = label(top, "0", 26, PURPLE)
         self.score_lbl.pack()
-        label(score_box, "נקודות", 12, bold=False).pack()
-        self.streak_lbl = label(top, "", 18 if compact else 22, ORANGE)
-        heading = label(top, title, 16 if compact else 20, PURPLE, wraplength=PANEL_W if compact else 0)
-
-        self.progress_cols = 4 if compact else rnd.size
-        self.dot_pitch = 32 if compact else 52
-        if rnd.mode == MODE_TIME:
-            self.progress_w, height = (PANEL_W if compact else 520), 40
-        else:
-            rows = -(-rnd.size // self.progress_cols)
-            self.progress_w = PANEL_W if compact else 520
-            height = (self.dot_pitch - 8) * rows + 8 if compact else 40
-        self.progress = tk.Canvas(top if compact else s, width=self.progress_w, height=height, bg=BG,
-                                  highlightthickness=0)
-        if compact:
-            leave.pack(side="bottom", pady=(4, 0))
-            for widget in (score_box, self.streak_lbl, heading, self.progress):
-                widget.pack(pady=2)
-            label(top, cls.short_hint, 12, bold=False, wraplength=PANEL_W).pack(pady=4)
-        else:
-            leave.pack(side="left")
-            score_box.pack(side="right")
-            self.streak_lbl.pack(side="right", padx=30)
-            heading.pack(side="right", expand=True)
-            self.progress.pack()
+        label(top, "נקודות", 12, bold=False).pack()
+        self.streak_lbl = label(top, "", 18, ORANGE)
+        self.streak_lbl.pack(pady=2)
+        label(top, title, 16, PURPLE, wraplength=PANEL_W).pack(pady=2)
+        self.progress_cols, self.dot_pitch = 4, 32
+        rows = -(-rnd.size // self.progress_cols)
+        height = 40 if rnd.mode == MODE_TIME else (self.dot_pitch - 8) * rows + 8
+        self.progress = tk.Canvas(top, width=PANEL_W, height=height, bg=BG, highlightthickness=0)
+        self.progress.pack(pady=2)
+        label(top, cls.hint, 12, bold=False, wraplength=PANEL_W).pack(pady=4)
 
     def _mission_next(self):
         question = self.mission.next_question(self.round)
@@ -3541,7 +3716,7 @@ class App(tk.Tk):
             self._mission_next()
 
     def _draw_progress(self):
-        c, w = self.progress, self.progress_w
+        c, w = self.progress, PANEL_W
         c.delete("all")
         if self.round.mode == MODE_TIME:
             remaining = max(0.0, self.deadline - time.time())
@@ -3555,8 +3730,8 @@ class App(tk.Tk):
             row, col = divmod(i, self.progress_cols)
             pitch = self.dot_pitch
             r = pitch * 0.3
-            x = w - (w - pitch * (self.progress_cols - 1)) / 2 - col * pitch if self.compact else w - 30 - col * pitch
-            y = r + 5 + row * (pitch - 8 if self.compact else 44)
+            x = w - (w - pitch * (self.progress_cols - 1)) / 2 - col * pitch
+            y = r + 5 + row * (pitch - 8)
             if i < len(self.results):
                 fill = GREEN if self.results[i] else RED
             else:
@@ -3587,91 +3762,91 @@ class App(tk.Tk):
     def show_summary(self, summary, rank_before):
         p = self.profile
         rnd = self.round
-        s = self.new_screen()
-        canvas = tk.Canvas(s, width=860, height=190, bg=BG, highlightthickness=0)
-        canvas.pack()
-
         good = False
         if summary["mode"] == MODE_LEVEL:
             stars = summary["stars"]
             headline = ["כמעט! עוד ניסיון קטן", "עברתם את השלב!", "כל הכבוד!", "מושלם!!!"][stars]
-            for i in range(3):
-                self.later(300 + i * 350, lambda i=i: draw_star(
-                    canvas, 430 + (i - 1) * 110, 120, 45, YELLOW if i < stars else LIGHT_GRAY))
-            good = stars >= 2
         elif summary["mode"] == MODE_TIME:
             headline = "נגמר הזמן!"
-            canvas.create_text(430, 115, text=str(summary["correct"]), font=font(64), fill=BLUE)
-            canvas.create_text(430, 170, text="תשובות נכונות בדקה", font=font(18), fill=DARK)
-            good = summary["correct"] >= 10
         else:
             headline = "סיימתם חזרה!" if summary["correct"] >= 7 else "ממשיכים להתאמן!"
-            canvas.create_text(430, 120, text="%d / %d" % (summary["correct"], summary["asked"]),
+        side, body = self.page(headline, PURPLE, back_text="לתפריט")
+        nxt = rnd.level_index + 1
+        if summary["mode"] == MODE_LEVEL and nxt < len(LEVELS) and is_level_unlocked(p, nxt):
+            ClickLabel(side, "לשלב הבא", lambda: self.show_game_picker(MODE_LEVEL, nxt), color=GREEN, size=17,
+                       width=6, pady=6).pack(pady=(10, 2))
+        ClickLabel(side, "עוד סיבוב!", lambda: self.start_round(rnd.mode, rnd.level_index, rnd.mission),
+                   color=PURPLE, size=17, width=6, pady=6).pack(pady=(10, 2))
+        ClickLabel(side, "לשוק", self.show_market, color="#E17055", size=17, width=6, pady=6).pack(pady=2)
+        self.bind_key("<Return>", lambda _e: self.start_round(rnd.mode, rnd.level_index, rnd.mission))
+
+        canvas = tk.Canvas(body, width=780, height=120, bg=BG, highlightthickness=0)
+        canvas.pack()
+        cx = 390
+        if summary["mode"] == MODE_LEVEL:
+            for i in range(3):
+                self.later(300 + i * 350, lambda i=i: draw_star(
+                    canvas, cx + (i - 1) * 110, 62, 48, YELLOW if i < stars else LIGHT_GRAY))
+            good = stars >= 2
+        elif summary["mode"] == MODE_TIME:
+            canvas.create_text(cx, 48, text=str(summary["correct"]), font=font(60), fill=BLUE)
+            canvas.create_text(cx, 104, text="תשובות נכונות בדקה", font=font(16), fill=DARK)
+            good = summary["correct"] >= 10
+        else:
+            canvas.create_text(cx, 60, text="%d / %d" % (summary["correct"], summary["asked"]),
                                font=font(56), fill=ORANGE)
             good = summary["correct"] >= 7
-        canvas.create_text(430, 35, text=headline, font=font(38), fill=PURPLE)
         if good or summary["records"] or summary["new_achievements"]:
             self._confetti(canvas)
 
-        stats = tk.Frame(s, bg=BG)
-        stats.pack(pady=5)
+        stats = tk.Frame(body, bg=BG)
+        stats.pack(pady=4)
         for value, caption, color in [
             (summary["score"], "נקודות", PURPLE),
             ("%d/%d" % (summary["correct"], summary["asked"]), "נכונות", GREEN),
             (summary["best_streak"], "הרצף הכי ארוך", ORANGE),
+            ("+%d" % summary["coins"], "מטבעות", ORANGE),
         ]:
-            self.stat_tile(stats, value, caption, color).pack(side="right", padx=8)
+            self.stat_tile(stats, value, caption, color).pack(side="right", padx=6)
 
-        rank_after = rank_for(p)[0]
-        if summary["coins"]:
-            label(s, "+%d מטבעות לחנות של הדרקון" % summary["coins"], 18, ORANGE).pack(pady=2)
+        notes = []
         if summary["neglected"]:
-            label(s, "הדרקון היה %s ולכן קיבלתם רק חצי מטבעות. קנו לו בשוק!" % " ו".join(summary["neglected"]),
-                  15, WHITE, bg=RED, padx=15, pady=3).pack(pady=3)
+            notes.append(("הדרקון היה %s ולכן קיבלתם רק חצי מטבעות. קנו לו בשוק!" % " ו".join(summary["neglected"]),
+                          WHITE, RED))
         if summary["rewards"]:
-            label(s, "     ".join("%s +%d" % reward for reward in summary["rewards"]), 17, WHITE, bg=BLUE,
-                  padx=15, pady=3).pack(pady=3)
-        for note in summary["notes"]:
-            label(s, note, 18, WHITE, bg=ORANGE, padx=15, pady=3).pack(pady=3)
+            notes.append(("     ".join("%s +%d" % reward for reward in summary["rewards"]), WHITE, BLUE))
+        notes += [(note, WHITE, ORANGE) for note in summary["notes"]]
+        rank_after = rank_for(p)[0]
         if rank_after != rank_before:
-            label(s, "הדרקון גדל! עכשיו הוא " + rank_after, 22, WHITE, bg=GREEN,
-                  padx=15, pady=4).pack(pady=4)
-        for record in summary["records"]:
-            label(s, "שיא חדש! " + record, 18, DARK, bg=YELLOW, padx=15, pady=3).pack(pady=3)
-        for _id, title, desc in summary["new_achievements"]:
-            label(s, "הישג חדש: %s - %s" % (title, desc), 17, WHITE, bg=PINK,
-                  padx=15, pady=3).pack(pady=3)
+            notes.append(("הדרקון גדל! עכשיו הוא " + rank_after, WHITE, GREEN))
+        notes += [("שיא חדש! " + record, DARK, YELLOW) for record in summary["records"]]
+        notes += [("הישג חדש: %s - %s" % (title, desc), WHITE, PINK)
+                  for _id, title, desc in summary["new_achievements"]]
+        columns = 2 if len(notes) > 3 else 1  # a busy round's notes in two columns, so they still fit
+        box = tk.Frame(body, bg=BG)
+        box.pack()
+        for i, (text, fg, bg) in enumerate(notes):
+            label(box, text, 14 if columns == 1 else 13, fg, bg=bg, padx=10, pady=1,
+                  wraplength=760 // columns - 30).grid(row=i // columns, column=columns - 1 - i % columns, padx=3,
+                                                       pady=2)
 
         if summary["mistakes"]:
             seen = []
             for question, _given in summary["mistakes"]:
                 if question.key not in [q.key for q in seen]:
                     seen.append(question)
-            label(s, "כדאי לזכור:", 16).pack(pady=(8, 0))
-            row = tk.Canvas(s, width=860, height=56, bg=BG, highlightthickness=0)
+            label(body, "כדאי לזכור:", 14).pack(pady=(4, 0))
+            row = tk.Canvas(body, width=780, height=50, bg=BG, highlightthickness=0)
             row.pack()
             shown = seen[:4]
             for i, question in enumerate(shown):
-                draw_question(row, question, 860 - 215 * (i + 0.5) - (4 - len(shown)) * 107, 28, 17,
+                draw_question(row, question, 780 - 195 * (i + 0.5) - (4 - len(shown)) * 97, 25, 16,
                               question.answer, RED)
-
-        buttons = tk.Frame(s, bg=BG)
-        buttons.pack(side="bottom", pady=10)
-        ClickLabel(buttons, "לתפריט", self.show_menu, color=GRAY, size=18).pack(side="left", padx=8)
-        ClickLabel(buttons, "לשוק", self.show_market, color="#E17055", size=18).pack(side="left", padx=8)
-        ClickLabel(buttons, "עוד סיבוב!", lambda: self.start_round(rnd.mode, rnd.level_index, rnd.mission),
-                   color=PURPLE, size=20).pack(side="left", padx=8)
-        nxt = rnd.level_index + 1
-        if (summary["mode"] == MODE_LEVEL and nxt < len(LEVELS)
-                and is_level_unlocked(p, nxt)):
-            ClickLabel(buttons, "לשלב הבא", lambda: self.show_game_picker(MODE_LEVEL, nxt),
-                       color=GREEN, size=20).pack(side="left", padx=8)
-        self.bind_key("<Return>", lambda _e: self.start_round(rnd.mode, rnd.level_index, rnd.mission))
 
     def _confetti(self, canvas):
         pieces = []
         for _ in range(70):
-            x, y = random.randint(0, 860), random.randint(-200, 0)
+            x, y = random.randint(0, int(canvas["width"])), random.randint(-200, 0)
             size = random.randint(6, 12)
             item = canvas.create_rectangle(x, y, x + size, y + size,
                                            fill=random.choice(CONFETTI_COLORS), outline="")
@@ -3690,53 +3865,43 @@ class App(tk.Tk):
     # ---------- shop ----------
     def show_shop(self, category="color", preview_id=None):
         p = self.profile
-        s = self.new_screen()
         stage = max(1, rank_stage(p))
-        label(s, "החנות של הדרקון", 32, "#00A8A8").pack()
-
-        body = tk.Frame(s, bg=BG)
-        body.pack(fill="both", expand=True, pady=5)
-
-        side = tk.Frame(body, bg=BG)
-        side.pack(side="left", padx=(0, 15), anchor="n")
+        side, main = self.page("החנות של הדרקון", "#00A8A8", width=190)
         look = dict(p["dragon"])
         if preview_id:
             look[ITEM_BY_ID[preview_id]["category"]] = preview_id
-        dragon_canvas(side, p, 270, stage=stage, look=look, bg=WHITE).pack()
-        coins = tk.Frame(side, bg=BG)
-        coins.pack(pady=8)
-        label(coins, str(p["coins"]), 28, ORANGE).pack(side="right")
-        label(coins, "מטבעות:", 20).pack(side="right", padx=6)
+        dragon_canvas(side, p, 170, stage=stage, look=look, bg=WHITE).pack(pady=(4, 0))
+        label(side, "%d מטבעות" % p["coins"], 18, ORANGE).pack(pady=2)
         if rank_stage(p) == 0:
-            label(side, "הביצה תבקע כשתגיעו ל-200 נקודות", 13, GRAY, bold=False).pack()
+            label(side, "הביצה תבקע כשתגיעו ל-200 נקודות", 12, GRAY, bold=False, wraplength=190).pack()
         if preview_id:
             item = ITEM_BY_ID[preview_id]
-            label(side, "מודדים: " + item["title"], 16).pack(pady=4)
+            label(side, "מודדים: " + item["title"], 14, wraplength=190).pack()
             status = buy_status(p, preview_id)
             if status == "ok":
-                ClickLabel(side, "לקנות ב-%d מטבעות" % item["price"],
-                           lambda: self.buy_item(preview_id, category), color=GREEN, size=18).pack(pady=4)
+                ClickLabel(side, "לקנות ב-%d" % item["price"],
+                           lambda: self.ask_to_buy(item["title"], item["price"],
+                                                   lambda c: draw_dragon(c, stage, 65, 65, look, 130 / 200),
+                                                   lambda: self.buy_item(preview_id, category)),
+                           color=GREEN, size=16, pady=6).pack(pady=2)
             elif status == "poor":
-                label(side, "חסרים עוד %d מטבעות" % (item["price"] - p["coins"]), 16, RED).pack()
-                label(side, "משחקים עוד סיבוב ואוספים!", 14, bold=False).pack()
+                label(side, "חסרים עוד %d מטבעות" % (item["price"] - p["coins"]), 14, RED).pack()
+                label(side, "משחקים עוד סיבוב ואוספים!", 12, bold=False).pack()
             elif status == "locked":
-                label(side, "נפתח כשהדרקון יגיע לדרגה:", 15, RED).pack()
-                label(side, RANKS[item["min_stage"]][1], 17, RED).pack()
+                label(side, "נפתח כשהדרקון יגיע לדרגה:", 13, RED).pack()
+                label(side, RANKS[item["min_stage"]][1], 15, RED).pack()
 
-        main = tk.Frame(body, bg=BG)
-        main.pack(side="right", fill="both", expand=True, anchor="n")
         tabs = tk.Frame(main, bg=BG)
-        tabs.pack(anchor="e", pady=(0, 8))
+        tabs.pack(pady=(0, 6))
         for cat, title in SHOP_CATEGORIES:
             ClickLabel(tabs, title, lambda c=cat: self.show_shop(c), color=PURPLE if cat == category else GRAY,
-                       size=13, padx=8, pady=5).pack(side="right", padx=2)
+                       size=14, padx=12, pady=4).pack(side="right", padx=2)
 
         grid = tk.Frame(main, bg=BG)
-        grid.pack(anchor="e")
+        grid.pack()
         for i, item in enumerate(items_in(category)):
             self._shop_tile(grid, item, stage, item["id"] == preview_id).grid(
-                row=i // 3, column=2 - i % 3, padx=5, pady=5)
-        self.back_button(s)
+                row=i // 5, column=4 - i % 5, padx=3, pady=3)
 
     def _shop_tile(self, parent, item, stage, previewing):
         p = self.profile
@@ -3752,9 +3917,9 @@ class App(tk.Tk):
             caption, color = "שלך", BLUE
         else:
             caption, color = "%d מטבעות" % item["price"], ORANGE if status == "ok" else RED
-        return item_tile(parent, lambda c: draw_dragon(c, stage, 55, 55, look, 110 / 200),
-                         [(item["title"], 14, DARK), (caption, 13, color)], border,
-                         lambda: self.shop_click(item["id"]))
+        return item_tile(parent, lambda c: draw_dragon(c, stage, 50, 50, look, 100 / 200),
+                         [(item["title"], 13, DARK), (caption, 12, color)], border,
+                         lambda: self.shop_click(item["id"]), size=100)
 
     def shop_click(self, item_id):
         category = ITEM_BY_ID[item_id]["category"]
@@ -3787,16 +3952,12 @@ class App(tk.Tk):
         p = self.profile
         if update_vitals(p):
             self.sleeping = True
-        s = self.new_screen()
-        top = tk.Frame(s, bg=BG)
-        top.pack(fill="x")
-        label(top, "הבית של הדרקון", 28, PURPLE).pack(side="right")
-        label(top, "%d מטבעות" % p["coins"], 18, ORANGE).pack(side="right", padx=20)
-        ClickLabel(top, "חזרה לתפריט", self.show_menu, color=GRAY, size=14, padx=10, pady=4).pack(side="left")
-        ClickLabel(top, "לשוק", self.show_market, color="#E17055", size=14, padx=10, pady=4).pack(side="left", padx=8)
+        side, body = self.page("הבית של הדרקון", PURPLE, "%d מטבעות" % p["coins"])
+        ClickLabel(side, "לשוק", self.show_market, color="#E17055", size=15, padx=14, pady=6).pack(pady=8)
+        vitals_panel(side, p, bar_width=60, size=11).pack()
 
-        canvas = tk.Canvas(s, width=ROOM_W, height=ROOM_H, bg=BG, highlightthickness=0, cursor="hand2")
-        canvas.pack(pady=4)
+        canvas = ZoomCanvas(body, ROOM_W, ROOM_H, ROOM_ZOOM, bg=BG, highlightthickness=0, cursor="hand2")
+        canvas.pack()
         draw_room(canvas, p, rank_stage(p), self.sleeping, highlight=slot)
         canvas.bind("<Button-1>", lambda e: self._home_click(canvas, e))
         if self.sleeping:
@@ -3808,15 +3969,14 @@ class App(tk.Tk):
         if walkers:
             self._home_walk(canvas, walkers)
 
-        bottom = tk.Frame(s, bg=BG)
+        bottom = tk.Frame(body, bg=BG)
         bottom.pack(fill="x")
         if message:
-            label(bottom, message, 16, BLUE).pack()
+            label(side, message, 13, BLUE, wraplength=PANEL_W, justify="center").pack(pady=(8, 0))
         if slot is None:
             if not message:
                 label(bottom, "לחצו על הרצפה כדי שהדרקון ילך לשם, על מקום בבית כדי לשים בו רהיט, או על הקיר כדי לצבוע אותו",
-                      14).pack()
-            vitals_panel(bottom, p, columns=4, bar_width=110).pack(pady=6)
+                      13, wraplength=800).pack()
             return
         kind = SLOT_KIND[slot]
         items = furniture_of(kind)
@@ -3826,17 +3986,18 @@ class App(tk.Tk):
             page = ids.index(p["home"][slot]) // per_page if p["home"][slot] in ids else 0
         row = tk.Frame(bottom, bg=BG)
         row.pack()
-        label(row, dict(FURNITURE_KINDS)[kind] + ":", 16).pack(side="right", padx=6)
+        label(side, dict(FURNITURE_KINDS)[kind], 16, BLUE).pack(pady=(8, 2))
         for item in items[page * per_page:(page + 1) * per_page]:
             self._furniture_tile(row, item, p["home"][slot] == item["id"],
-                                 lambda i=item["id"]: self.home_choose(slot, i, page), 66).pack(side="right", padx=3)
+                                 lambda i=item["id"]: self.ask_to_buy_furniture(
+                                     i, lambda: self.home_choose(slot, i, page)), 58).pack(side="right", padx=3)
         if slot != "wall":
-            item_tile(row, lambda c: c.create_text(33, 33, text="\u2715", font=font(26), fill=GRAY),
+            item_tile(row, lambda c: c.create_text(29, 29, text="\u2715", font=font(24), fill=GRAY),
                       [("להוריד", 12, DARK), ("", 11, GRAY)], PURPLE if p["home"][slot] is None else LIGHT_GRAY,
-                      lambda: self.home_choose(slot, None, page), 66).pack(side="right", padx=3)
-        nav = self.pager(row, page, len(items), per_page, lambda n: self.show_home(slot, page=n))
+                      lambda: self.home_choose(slot, None, page), 58).pack(side="right", padx=3)
+        nav = self.pager(side, page, len(items), per_page, lambda n: self.show_home(slot, page=n))
         if nav:
-            nav.pack(side="right", padx=6)
+            nav.pack()
 
     def _home_walkers(self):
         """[(walker, pick_target)] for whoever walks around the home now: the dragon (unless asleep) and the pets."""
@@ -3880,6 +4041,7 @@ class App(tk.Tk):
 
     def _home_click(self, canvas, event):
         p = self.profile
+        x, y = event.x / canvas.zoom, event.y / canvas.zoom
         current = canvas.find_withtag("current")
         tags = canvas.gettags(current[0]) if current else ()
         pet = next((tag[4:] for tag in tags if tag.startswith("pet_")), None)
@@ -3895,10 +4057,10 @@ class App(tk.Tk):
             self.show_home(message="הדרקון %s! אפשר לקנות לו בשוק" % " ו".join(needs) if needs
                            else "הדרקון מרגיש מצוין!")
             return
-        if event.y > FLOOR_Y + 30 and not self.sleeping and "dragon" in self.walkers:
+        if y > FLOOR_Y + 30 and not self.sleeping and "dragon" in self.walkers:
             x1, x2, y1, y2 = ROOM_WALK
-            self.walkers["dragon"].go_to(min(max(event.x, x1), x2), min(max(event.y - 50, y1), y2))
-        slot = slot_at(event.x, event.y)
+            self.walkers["dragon"].go_to(min(max(x, x1), x2), min(max(y - 50, y1), y2))
+        slot = slot_at(x, y)
         if slot:
             self.show_home(slot)
 
@@ -3916,6 +4078,12 @@ class App(tk.Tk):
         self.save()
         self.show_home(slot, message, page)
 
+    def ask_to_buy_furniture(self, item_id, action):
+        """Furniture the player already owns is just placed; new furniture asks first."""
+        p, item = self.profile, FURNITURE_BY_ID[item_id]
+        self.ask_to_buy(item["title"], item["price"], lambda c: furniture_icon(c, item_id, 130, p["dragon"]),
+                        action, not owns_furniture(p, item_id) and p["coins"] >= item["price"])
+
     def _furniture_tile(self, parent, item, selected, on_click, size):
         p = self.profile
         if item["id"] in p["home"].values():
@@ -3932,43 +4100,32 @@ class App(tk.Tk):
     def show_market(self, category="fruit", kind="bed", message=None, good=True, page=0):
         p = self.profile
         update_vitals(p)
-        s = self.new_screen()
-        label(s, "השוק של הדרקון", 32, "#E17055").pack()
-        body = tk.Frame(s, bg=BG)
-        body.pack(fill="both", expand=True, pady=5)
-
-        side = tk.Frame(body, bg=BG)
-        side.pack(side="left", padx=(0, 15), anchor="n")
-        dragon_canvas(side, p, 220, stage=max(1, rank_stage(p)), bg=WHITE).pack()
-        coins = tk.Frame(side, bg=BG)
-        coins.pack(pady=6)
-        label(coins, str(p["coins"]), 26, ORANGE).pack(side="right")
-        label(coins, "מטבעות:", 18).pack(side="right", padx=6)
-        vitals_panel(side, p, bar_width=120).pack()
+        side, main = self.page("השוק של הדרקון", "#E17055", width=170)
+        dragon_canvas(side, p, 130, stage=max(1, rank_stage(p)), bg=WHITE).pack(pady=(4, 0))
+        label(side, "%d מטבעות" % p["coins"], 17, ORANGE).pack(pady=2)
+        vitals_panel(side, p, bar_width=70, size=11).pack()
         if message:
-            label(side, message, 15, GREEN if good else RED, wraplength=240).pack(pady=8)
+            label(side, message, 13, GREEN if good else RED, wraplength=170, justify="center").pack(pady=4)
 
-        main = tk.Frame(body, bg=BG)
-        main.pack(side="right", fill="both", expand=True, anchor="n")
         tabs = tk.Frame(main, bg=BG)
-        tabs.pack(anchor="e", pady=(0, 6))
+        tabs.pack(pady=(0, 4))
         for cat, title in MARKET_CATEGORIES:
             ClickLabel(tabs, title, lambda c=cat: self.show_market(c), color=PURPLE if cat == category else GRAY,
-                       size=15, padx=12, pady=5).pack(side="right", padx=2)
+                       size=14, padx=10, pady=4).pack(side="right", padx=2)
         if category == "furniture":
             kinds = tk.Frame(main, bg=BG)
-            kinds.pack(anchor="e", pady=(0, 6))
+            kinds.pack(pady=(0, 4))
             for k, title in FURNITURE_KINDS:
                 ClickLabel(kinds, title, lambda k=k: self.show_market("furniture", k),
-                           color=BLUE if k == kind else LIGHT_GRAY, size=12, padx=6, pady=3).pack(side="right", padx=1)
+                           color=BLUE if k == kind else LIGHT_GRAY, size=12, padx=6, pady=2).pack(side="right", padx=1)
 
         if category == "pet":
             label(main, "חיה נפתחת אחרי כמה ימים ברצף של משחק (השיא שלכם: %d ימים). חיית מחמד משמחת את הדרקון "
                   "והשעמום שלו עולה לאט יותר" % p["best_day_streak"], 13, GRAY, bold=False,
-                  wraplength=520, justify="right").pack(anchor="e", pady=(0, 6))
+                  wraplength=700, justify="right").pack(pady=(0, 4))
         grid = tk.Frame(main, bg=BG)
-        grid.pack(anchor="e")
-        per_page = 8
+        grid.pack()
+        per_page = 10
         if category == "pet":
             items = PETS
         elif category == "furniture":
@@ -3980,33 +4137,37 @@ class App(tk.Tk):
                 tile = self._pet_tile(grid, item)
             elif category == "furniture":
                 tile = self._furniture_tile(grid, item, False,
-                                            lambda i=item["id"]: self.market_furniture(i, page), 100)
+                                            lambda i=item["id"]: self.ask_to_buy_furniture(
+                                                i, lambda: self.market_furniture(i, page)), 80)
             else:
                 color = ORANGE if p["coins"] >= item["price"] else RED
                 tile = item_tile(
-                    grid, lambda c, i=item["id"]: market_icon(c, i, 50, 52, 34),
-                    [(item["title"], 14, DARK), (effects_text(item["effects"]), 11, GRAY),
-                     ("%d מטבעות" % item["price"], 13, color)],
-                    LIGHT_GRAY, lambda i=item["id"]: self.market_buy(i, page), 100)
-            tile.grid(row=i // 4, column=3 - i % 4, padx=5, pady=5)
+                    grid, lambda c, i=item["id"]: market_icon(c, i, 40, 42, 28),
+                    [(item["title"], 13, DARK), (effects_text(item["effects"]), 11, GRAY),
+                     ("%d מטבעות" % item["price"], 12, color)],
+                    LIGHT_GRAY, lambda item=item: self.ask_to_buy(
+                        item["title"], item["price"], lambda c, i=item["id"]: market_icon(c, i, 65, 67, 44),
+                        lambda: self.market_buy(item["id"], page), market_status(p, item["id"]) == "ok"), 80)
+            tile.grid(row=i // 5, column=4 - i % 5, padx=3, pady=3)
         nav = self.pager(main, page, len(items), per_page, lambda n: self.show_market(category, kind, page=n))
         if nav:
-            nav.pack(pady=4)
-        self.back_button(s)
+            nav.pack(pady=2)
 
     def _pet_tile(self, parent, pet):
         p = self.profile
         status = pet_status(p, pet["id"])
         if status == "owned":
             line = "מלווה את הדרקון" if p["pet"] == pet["id"] else "שלכם - לחצו שילווה"
-            lines = [(pet["title"], 14, DARK), (line, 11, GREEN), ("", 13, ORANGE)]
+            lines = [(pet["title"], 13, DARK), (line, 11, GREEN), ("", 12, ORANGE)]
         else:
             line = "נפתח אחרי %d ימים ברצף" % pet["days"] if status == "locked" else "אפשר לקנות!"
-            lines = [(pet["title"], 14, DARK), (line, 11, RED if status == "locked" else GREEN),
-                     ("%d מטבעות" % pet["price"], 13, ORANGE if status == "ok" else RED)]
+            lines = [(pet["title"], 13, DARK), (line, 11, RED if status == "locked" else GREEN),
+                     ("%d מטבעות" % pet["price"], 12, ORANGE if status == "ok" else RED)]
         border = PURPLE if p["pet"] == pet["id"] else LIGHT_GRAY
-        return item_tile(parent, lambda c: pet_icon(c, pet["id"], 100), lines, border,
-                         lambda: self.market_pet(pet["id"]), 100)
+        return item_tile(parent, lambda c: pet_icon(c, pet["id"], 80), lines, border,
+                         lambda: self.ask_to_buy(pet["title"], pet["price"], lambda c: pet_icon(c, pet["id"], 130),
+                                                 lambda: self.market_pet(pet["id"]),
+                                                 pet_status(p, pet["id"]) == "ok"), 80)
 
     def market_pet(self, pet_id):
         p = self.profile
@@ -4031,27 +4192,26 @@ class App(tk.Tk):
     # ---------- wheel of fortune ----------
     def show_wheel(self):
         p = self.profile
-        s = self.new_screen()
-        label(s, "גלגל המזל היומי", 30, "#B8860B").pack()
-        canvas = tk.Canvas(s, width=860, height=430, bg=BG, highlightthickness=0)
+        bottom, body = self.page("גלגל המזל היומי", "#B8860B")
+        canvas = tk.Canvas(body, width=800, height=H, bg=BG, highlightthickness=0)
         canvas.pack()
-        cx, cy, r = 430, 220, 190
+        cx, cy, r = WHEEL_SPOT
         draw_wheel_pointer(canvas, cx, cy - r - 12)
         start = 90 - 360 / len(WHEEL_PRIZES) / 2
         if not can_spin(p) and p["wheel_prize"] is not None:
             start = 90 - (p["wheel_prize"] + 0.5) * 360 / len(WHEEL_PRIZES)
         draw_wheel(canvas, cx, cy, r, start)
-        bottom = tk.Frame(s, bg=BG)
-        bottom.pack(pady=6)
+        bottom = tk.Frame(bottom, bg=BG)
+        bottom.pack(pady=20)
         if can_spin(p):
             spin = lambda: self._spin(canvas, bottom, start)
-            ClickLabel(bottom, "סובבו!", spin, color=RED, size=22, padx=30, pady=8).pack()
+            ClickLabel(bottom, "סובבו!", spin, color=RED, size=22, padx=20, pady=8).pack()
             self.bind_key("<Return>", lambda _e: spin())
         else:
             if p["wheel_prize"] is not None:
-                label(bottom, "היום כבר סובבתם - " + prize_text(p["wheel_prize"]), 18, GREEN).pack()
-            label(bottom, "חוזרים מחר לסיבוב חדש!", 16, BLUE).pack()
-        self.back_button(s)
+                label(bottom, "היום כבר סובבתם - " + prize_text(p["wheel_prize"]), 16, GREEN,
+                      wraplength=PANEL_W).pack()
+            label(bottom, "חוזרים מחר לסיבוב חדש!", 14, BLUE, wraplength=PANEL_W).pack(pady=6)
 
     def _spin(self, canvas, bottom, start):
         if not can_spin(self.profile):
@@ -4060,7 +4220,7 @@ class App(tk.Tk):
         self.save()
         for child in bottom.winfo_children():
             child.destroy()
-        label(bottom, "מסתובב...", 18, GRAY).pack()
+        label(bottom, "מסתובב...", 16, GRAY).pack()
         seg = 360 / len(WHEEL_PRIZES)
         final = start - 360 * 4 - ((start - (90 - (index + 0.5) * seg)) % 360)
         began = time.time()
@@ -4070,14 +4230,14 @@ class App(tk.Tk):
             if not canvas.winfo_exists():
                 return
             t = min(1.0, (time.time() - began) / duration)
-            draw_wheel(canvas, 430, 220, 190, start + (final - start) * (1 - (1 - t) ** 3))
+            draw_wheel(canvas, *WHEEL_SPOT, start + (final - start) * (1 - (1 - t) ** 3))
             if t < 1:
                 self.later(30, turn)
                 return
             for child in bottom.winfo_children():
                 child.destroy()
-            label(bottom, prize_text(index), 22, GREEN).pack()
-            label(bottom, "חוזרים מחר לסיבוב חדש", 15, BLUE).pack()
+            label(bottom, prize_text(index), 20, GREEN, wraplength=PANEL_W).pack()
+            label(bottom, "חוזרים מחר לסיבוב חדש", 14, BLUE, wraplength=PANEL_W).pack(pady=6)
             self._confetti(canvas)
         turn()
 
@@ -4114,14 +4274,14 @@ class App(tk.Tk):
     def _challenge_card(self, parent, ch, which, color):
         """A white card with the challenge's title, prize and text (the progress goes below it)."""
         card = tk.Frame(parent, bg=WHITE, highlightbackground=GREEN if ch["done"] else color, highlightthickness=4,
-                        padx=12, pady=6)
+                        padx=12, pady=4)
         top = tk.Frame(card, bg=WHITE)
         top.pack(fill="x")
-        label(top, CHALLENGE_TITLES[which], 19, color).pack(side="right")
+        label(top, CHALLENGE_TITLES[which], 17, color).pack(side="right")
         label(top, ("הושלם! " + STAR) if ch["done"] else "פרס: %d מטבעות" % CHALLENGE_REWARD[which], 15,
               GREEN if ch["done"] else ORANGE).pack(side="left")
-        label(card, challenge_text(ch), 15, wraplength=700 if which == "topics" else 330,
-              justify="right").pack(anchor="e", pady=4)
+        label(card, challenge_text(ch), 14, wraplength=760 if which == "topics" else 330,
+              justify="right").pack(anchor="e", pady=2)
         return card
 
     def _progress_bar(self, parent, value, total, width, color):
@@ -4134,20 +4294,24 @@ class App(tk.Tk):
     def show_challenges(self):
         p = self.profile
         challenges = ensure_challenges(p)
-        s = self.new_screen()
-        label(s, "אתגרים", 34, "#0984E3").pack()
-        label(s, "משלימים אתגר ומקבלים מטבעות. אתגר יומי חדש כל יום, ואתגרים שבועיים חדשים כל שבוע", 15,
-              bold=False).pack()
+        side, s = self.page("אתגרים", "#0984E3",
+                            "משלימים אתגר ומקבלים מטבעות. אתגר יומי חדש כל יום, ואתגרים שבועיים חדשים כל שבוע")
+        weak = len(weak_facts(p))
+        if weak:
+            ClickLabel(side, "חזרה על\nטעויות (%d)" % weak, lambda: self.show_game_picker(MODE_REVIEW),
+                       color=ORANGE, size=15, padx=12, pady=6).pack(pady=10)
+        else:
+            label(side, "אין טעויות לתרגל - כל הכבוד!", 14, GREEN, wraplength=PANEL_W).pack(pady=10)
         row = tk.Frame(s, bg=BG)
-        row.pack(fill="x", padx=30)
+        row.pack(fill="x")
         for which, color in (("daily", BLUE), ("weekly", PURPLE)):
             card = self._challenge_card(row, challenges[which], which, color)
-            card.pack(side="right", fill="both", expand=True, padx=6, pady=6)
+            card.pack(side="right", fill="both", expand=True, padx=4, pady=3)
             self._progress_bar(card, challenges[which]["progress"], challenges[which]["target"], 330,
                                GREEN if challenges[which]["done"] else color).pack(anchor="e")
         ch = challenges["topics"]
         card = self._challenge_card(s, ch, "topics", "#00A8A8")
-        card.pack(fill="x", padx=36, pady=6)
+        card.pack(fill="x", padx=4, pady=3)
         bars = tk.Frame(card, bg=WHITE)
         bars.pack(anchor="e")
         for topic, name in TOPICS:
@@ -4164,7 +4328,7 @@ class App(tk.Tk):
         if not ch["done"]:
             label(card, "לוחצים על נושא כדי לשחק בו", 12, GRAY, bg=WHITE, bold=False).pack(anchor="e")
 
-        label(s, "פרס על למידה רציפה", 22, RED).pack(pady=(12, 0))
+        label(s, "פרס על למידה רציפה", 18, RED).pack(pady=(4, 0))
         today = datetime.date.today()
         yesterday = (today - datetime.timedelta(days=1)).isoformat()
         streak = p["day_streak"] if p["last_play_date"] in (today.isoformat(), yesterday) else 0
@@ -4172,9 +4336,9 @@ class App(tk.Tk):
             text = "%d ימים ברצף! קיבלתם את הפרס של היום - חוזרים מחר!" % streak
         else:
             text = "משחקים סיבוב היום ומקבלים %d מטבעות!" % day_streak_reward(streak + 1)
-        label(s, text, 16, bold=False).pack()
+        label(s, text, 14, bold=False).pack()
         ladder = tk.Frame(s, bg=BG)
-        ladder.pack(pady=6)
+        ladder.pack(pady=4)
         for day in (1, 2, 3, 4, 5, 6, 7, 14, 30):
             reached = day <= streak
             tile = tk.Frame(ladder, bg=GREEN if reached else WHITE, padx=8, pady=4,
@@ -4184,27 +4348,17 @@ class App(tk.Tk):
             label(tile, "יום %d" % day, 13, fg).pack()
             label(tile, "+%d" % day_streak_reward(day), 14, WHITE if reached else ORANGE).pack()
 
-        weak = len(weak_facts(p))
-        if weak:
-            ClickLabel(s, "חזרה על טעויות (%d)" % weak, lambda: self.show_game_picker(MODE_REVIEW), color=ORANGE,
-                       size=17).pack(pady=6)
-        else:
-            label(s, "אין טעויות לתרגל - כל הכבוד!", 16, GREEN).pack(pady=6)
-        self.back_button(s)
 
     # ---------- leaderboard ----------
     def show_leaderboard(self, sort="score"):
-        s = self.new_screen()
-        label(s, "לוח האלופים", 34, "#D35400").pack()
-        label(s, "כל השחקנים שמשחקים במחשב הזה", 15, bold=False).pack()
-        sorts = tk.Frame(s, bg=BG)
-        sorts.pack(pady=6)
-        for key, title in (("score", "לפי נקודות"), ("time", "לפי נגד השעון"), ("mastery", "לפי שליטה בלוח")):
-            ClickLabel(sorts, title, lambda k=key: self.show_leaderboard(k),
-                       color=PURPLE if key == sort else GRAY, size=14, padx=10, pady=4).pack(side="right", padx=4)
+        side, s = self.page("לוח האלופים", "#D35400", "כל השחקנים שמשחקים במחשב הזה")
+        label(side, "לסדר:", 14).pack(pady=(10, 2))
+        for key, title in (("score", "לפי נקודות"), ("time", "נגד השעון"), ("mastery", "שליטה בלוח")):
+            ClickLabel(side, title, lambda k=key: self.show_leaderboard(k),
+                       color=PURPLE if key == sort else GRAY, size=13, width=7, padx=6, pady=4).pack(pady=2)
 
         table = tk.Frame(s, bg=BG)
-        table.pack(pady=4)
+        table.pack(expand=True)
         headers = ["מקום", "", "שם", "דרגה", "נקודות", "כוכבים", "שליטה בלוח", "שיא דקה", "ימים ברצף"]
         ncols = len(headers)
         for c, text in enumerate(headers):
@@ -4222,11 +4376,11 @@ class App(tk.Tk):
             mastery = tk.Frame(table, bg=bg)
             bar = tk.Canvas(mastery, width=110, height=16, bg=LIGHT_GRAY, highlightthickness=0)
             bar.create_rectangle(0, 0, 110 * mastered / len(ALL_FACT_KEYS), 16, fill=GREEN, outline="")
-            bar.pack(pady=(8, 0))
+            bar.pack(pady=(4, 0))
             label(mastery, "%d/%d" % (mastered, len(ALL_FACT_KEYS)), 12, bg=bg, bold=False).pack()
             cells = [
                 label(table, str(place), 18, DARK, bg=medal, width=3),
-                dragon_canvas(table, p, 70, bg=bg),
+                dragon_canvas(table, p, 50, bg=bg),
                 label(table, p["name"], 17, PURPLE, bg=bg),
                 label(table, rank_for(p)[0], 14, GREEN, bg=bg),
                 label(table, str(p["total_score"]), 17, DARK, bg=bg),
@@ -4236,49 +4390,42 @@ class App(tk.Tk):
                 label(table, str(p["day_streak"]), 17, RED, bg=bg),
             ]
             for c, cell in enumerate(cells):
-                cell.grid(row=r, column=ncols - 1 - c, padx=6, pady=3, sticky="nsew")
+                cell.grid(row=r, column=ncols - 1 - c, padx=4, pady=2, sticky="nsew")
         if len(players) == 1:
-            label(s, "עוד אין שחקנים אחרים. הזמינו חברים ואחים לשחק ולהתחרות!", 15, bold=False).pack(pady=8)
-        self.back_button(s)
+            label(side, "עוד אין שחקנים אחרים. הזמינו חברים ואחים לשחק ולהתחרות!", 12, bold=False,
+                  wraplength=PANEL_W).pack(pady=8)
 
     # ---------- map & achievements ----------
     def show_map(self):
         p = self.profile
-        s = self.new_screen()
-        label(s, "מפת הכפל שלי", 34, BLUE).pack()
-        label(s, "כל משבצת נצבעת לפי כמה טוב אתם יודעים את התרגיל", 15, bold=False).pack(pady=(0, 8))
+        side, s = self.page("מפת הכפל שלי", BLUE, "כל משבצת נצבעת לפי כמה טוב אתם יודעים את התרגיל")
+        for box, text in BOX_LEGEND:
+            label(side, text, 12, DARK, bg=BOX_COLORS[box], width=11, pady=1).pack(pady=2)
         grid = tk.Frame(s, bg=BG)
-        grid.pack()
-        label(grid, "\u00D7", 16, WHITE, bg=PURPLE, width=4, pady=4).grid(row=0, column=0, padx=1, pady=1)
+        grid.pack(expand=True)
+        label(grid, "\u00D7", 16, WHITE, bg=PURPLE, width=4, pady=3).grid(row=0, column=0, padx=1, pady=1)
         for n in ALL_TABLES:
-            label(grid, str(n), 16, WHITE, bg=PURPLE, width=4, pady=4).grid(row=0, column=n, padx=1, pady=1)
-            label(grid, str(n), 16, WHITE, bg=PURPLE, width=4, pady=4).grid(row=n, column=0, padx=1, pady=1)
+            label(grid, str(n), 16, WHITE, bg=PURPLE, width=4, pady=3).grid(row=0, column=n, padx=1, pady=1)
+            label(grid, str(n), 16, WHITE, bg=PURPLE, width=4, pady=3).grid(row=n, column=0, padx=1, pady=1)
         for a in ALL_TABLES:
             for b in ALL_TABLES:
                 box = fact_box(p, fact_key(a, b))
                 label(grid, str(a * b), 15, DARK, bg=BOX_COLORS[box], width=4, pady=4,
                       bold=box is not None and box >= 3).grid(row=a, column=b, padx=1, pady=1)
-        legend = tk.Frame(s, bg=BG)
-        legend.pack(pady=10)
-        for box, text in BOX_LEGEND:
-            label(legend, " " + text + " ", 13, DARK, bg=BOX_COLORS[box], padx=4, pady=2).pack(
-                side="right", padx=4)
-        self.back_button(s)
 
     def show_achievements(self):
         p = self.profile
-        s = self.new_screen()
-        label(s, "ההישגים שלי", 34, PINK).pack()
+        _side, s = self.page("ההישגים שלי", PINK, "%d מתוך %d" % (len(p["achievements"]), len(ACHIEVEMENTS)))
         grid = tk.Frame(s, bg=BG)
-        grid.pack(pady=10)
+        grid.pack(expand=True)
         for i, (ach_id, title, desc) in enumerate(ACHIEVEMENTS):
             have = ach_id in p["achievements"]
-            tile = tk.Frame(grid, bg=YELLOW if have else LIGHT_GRAY, width=380, height=58)
-            tile.grid(row=i // 2, column=1 - i % 2, padx=8, pady=4)
+            tile = tk.Frame(grid, bg=YELLOW if have else LIGHT_GRAY, width=262, height=80)
+            tile.grid(row=i // 3, column=2 - i % 3, padx=3, pady=3)
             tile.pack_propagate(False)
-            label(tile, (STAR + " " if have else "") + title, 16, DARK if have else GRAY).pack(anchor="e", padx=10)
-            label(tile, desc, 13, DARK if have else GRAY, bold=False).pack(anchor="e", padx=10)
-        self.back_button(s)
+            label(tile, (STAR + " " if have else "") + title, 15, DARK if have else GRAY).pack(anchor="e", padx=8)
+            label(tile, desc, 12, DARK if have else GRAY, bold=False, wraplength=246, justify="right").pack(
+                anchor="e", padx=8)
 
 
 if __name__ == "__main__":

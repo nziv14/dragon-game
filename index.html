@@ -16,8 +16,6 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #FFF6E0; touch-action: none;
                -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
                -webkit-tap-highlight-color: transparent; font-family: Arial, sans-serif; }
-  html.scrolling, html.scrolling body { touch-action: pan-y; }
-  html.scrolling body { overflow-y: auto; position: relative; -webkit-overflow-scrolling: touch; }
   #tkroot { position: absolute; transform-origin: 0 0; overflow: hidden; display: none; }
   #tkroot div, #tkroot input, #tkroot canvas { position: absolute; box-sizing: border-box; }
   #tkroot div { overflow: hidden; }
@@ -83,7 +81,6 @@ function tkApply(json) {
       el.style.display = "none";
       els.set(id, el);
       (els.get(parent) || rootEl).appendChild(el);
-      if (parent === rootId && scrolling) document.body.scrollTop = 0;  // a new screen starts at its top
       continue;
     }
     if (!el) continue;
@@ -346,15 +343,8 @@ function updateHover(ev, id) {
   hovered = now;
 }
 
-// While a tall screen scrolls on a touch screen, a finger press only counts as a tap once it is lifted
-// without having scrolled the page.
-let pendingTap = null;
 document.addEventListener("pointerdown", ev => {
   if (ev.button !== 0 && ev.pointerType === "mouse") return;
-  if (scrolling && ev.pointerType !== "mouse" && ev.target !== fsButton) {
-    pendingTap = { pointerId: ev.pointerId, x: ev.clientX, y: ev.clientY, scroll: document.body.scrollTop };
-    return;
-  }
   const id = widgetAt(ev.target);
   if (ev.target.tagName !== "INPUT") {
     ev.preventDefault();
@@ -362,19 +352,6 @@ document.addEventListener("pointerdown", ev => {
   }
   if (id) send(id, "down", ev);
 }, { passive: false });
-
-document.addEventListener("pointerup", ev => {
-  const tap = pendingTap;
-  pendingTap = null;
-  if (!tap || tap.pointerId !== ev.pointerId) return;
-  if (Math.hypot(ev.clientX - tap.x, ev.clientY - tap.y) > 12 || document.body.scrollTop !== tap.scroll) return;
-  const target = document.elementFromPoint(ev.clientX, ev.clientY);
-  if (target && target.tagName === "INPUT") { target.focus(); return; }
-  if (document.activeElement && document.activeElement.tagName === "INPUT") document.activeElement.blur();
-  const id = widgetAt(target);
-  if (id) send(id, "down", ev);
-});
-document.addEventListener("pointercancel", () => { pendingTap = null; });
 
 document.addEventListener("pointermove", ev => {
   const id = widgetAt(ev.pointerType === "mouse" ? ev.target : document.elementFromPoint(ev.clientX, ev.clientY));
@@ -394,20 +371,14 @@ document.addEventListener("keyup", ev => send(0, "keyup", null, keysym(ev)));
 document.addEventListener("contextmenu", ev => ev.preventDefault());
 
 // ---------------------------------------------------------------- fitting the window to the screen
-// A touch screen much wider than the window (a phone held sideways) fits the window to its width and
-// scrolls it up and down, so that menus and buttons are big enough for a finger.
-let scrolling = false;
 function fitRoot() {
   const vw = window.innerWidth, vh = window.innerHeight;
-  fit = Math.min(vw / rootW, vh / rootH, 1.6);
-  const byWidth = Math.min(vw / rootW, 1.6);
-  scrolling = matchMedia("(pointer: coarse)").matches && byWidth > fit * 1.25;
-  if (scrolling) fit = byWidth;
-  document.documentElement.classList.toggle("scrolling", scrolling);
+  // keep a strip on the left for the full-screen button, so it never covers the game
+  const reserve = document.getElementById("fullscreen").style.display === "block" ? 48 : 0;
+  fit = Math.min((vw - reserve) / rootW, vh / rootH, 1.6);
   Object.assign(rootEl.style, { width: rootW + "px", height: rootH + "px", transform: `scale(${fit})`,
-                                left: Math.max(0, (vw - rootW * fit) / 2) + "px",
+                                left: reserve + Math.max(0, (vw - reserve - rootW * fit) / 2) + "px",
                                 top: Math.max(0, (vh - rootH * fit) / 2) + "px" });
-  if (!scrolling) document.body.scrollTop = 0;
   for (const cv of canvases.values()) renderCanvas(cv);
   const portrait = vh > vw && matchMedia("(pointer: coarse)").matches;
   document.getElementById("rotate").style.display = portrait ? "block" : "none";
@@ -418,12 +389,14 @@ window.addEventListener("orientationchange", () => setTimeout(fitRoot, 300));
 const fsButton = document.getElementById("fullscreen");
 if (document.documentElement.requestFullscreen && matchMedia("(pointer: coarse)").matches) {
   fsButton.style.display = "block";
+  fitRoot();
   fsButton.addEventListener("pointerdown", ev => {
     ev.stopPropagation();
     document.documentElement.requestFullscreen().catch(() => {});
   });
   document.addEventListener("fullscreenchange", () => {
     fsButton.style.display = document.fullscreenElement ? "none" : "block";
+    fitRoot();
   });
 }
 

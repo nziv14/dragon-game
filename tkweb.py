@@ -292,7 +292,15 @@ class Misc:
     grid_configure = grid
 
     def place(self, cnf=None, **kw):
-        raise NotImplementedError("place() is not supported on the web")
+        """Tk's placer: x/y/width/height plus relx/rely/relwidth/relheight and anchor; doesn't change sizes."""
+        if self._manager != "place":
+            self._forget()
+            self._manager = "place"
+            self._place = {}
+        self._place.update(dict(cnf or {}, **kw))
+        self._touch()
+
+    place_configure = place
 
     def _packed(self):
         if not hasattr(self, "_pack_order"):
@@ -310,7 +318,7 @@ class Misc:
     def pack_forget(self):
         self._forget()
 
-    grid_forget = pack_forget
+    grid_forget = place_forget = pack_forget
 
     def pack_propagate(self, flag=None):
         if flag is None:
@@ -367,13 +375,6 @@ class Misc:
 
     def winfo_reqheight(self):
         return _req(self, {})[1]
-
-    def winfo_screenwidth(self):
-        """The browser window stands in for the screen."""
-        return int(js.window.innerWidth)
-
-    def winfo_screenheight(self):
-        return int(js.window.innerHeight)
 
     def winfo_toplevel(self):
         return _root[0]
@@ -1010,6 +1011,25 @@ def _anchor_place(anchor, fx, fy, fw, fh, w, h, pad_x, pad_y):
 
 
 def _arrange(widget, width, height, cache):
+    _arrange_managed(widget, width, height, cache)
+    for s in widget._children:
+        if s._manager == "place":
+            o = s._place
+            rw, rh = _req(s, cache)
+            w = float(o.get("relwidth", 0)) * width + float(o.get("width", 0)) if (
+                "relwidth" in o or "width" in o) else rw
+            h = float(o.get("relheight", 0)) * height + float(o.get("height", 0)) if (
+                "relheight" in o or "height" in o) else rh
+            x = float(o.get("relx", 0)) * width + float(o.get("x", 0))
+            y = float(o.get("rely", 0)) * height + float(o.get("y", 0))
+            anchor = o.get("anchor", "nw")
+            anchor = "" if anchor == "center" else anchor
+            x -= w if "e" in anchor else 0 if "w" in anchor else w / 2
+            y -= h if anchor.startswith("s") else 0 if anchor.startswith("n") else h / 2
+            _set_geom(s, x, y, w, h, cache)
+
+
+def _arrange_managed(widget, width, height, cache):
     slaves = _managed(widget)
     if not slaves:
         return
