@@ -154,10 +154,13 @@ function placeLabel(el) {
 }
 
 // ---------------------------------------------------------------- canvas painting (Tk canvas items)
-function tkDraw(id, json) {
+// staticJson: the bottom items tagged "static" (a background), sent only when they change.
+// They are painted once into a cached bitmap, so busy backgrounds cost nothing per frame (they can't be clicked).
+function tkDraw(id, json, staticJson) {
   const cv = canvases.get(id);
   if (!cv) return;
   cv.items = JSON.parse(json);
+  if (staticJson != null) { cv.statics = JSON.parse(staticJson); cv.staticImg = null; }
   renderCanvas(cv);
 }
 
@@ -244,7 +247,24 @@ function renderCanvas(cv) {
   ctx.setTransform(pw / cv.w, 0, 0, ph / cv.h, 0, 0);
   ctx.fillStyle = cv.bg || "#ececec";
   ctx.fillRect(0, 0, cv.w, cv.h);
-  for (const [, it] of cv.items) {
+  if (cv.statics && cv.statics.length) {
+    if (!cv.staticImg || cv.staticImg.width !== pw || cv.staticImg.height !== ph) {
+      const img = document.createElement("canvas");
+      img.width = pw; img.height = ph;
+      const ictx = img.getContext("2d");
+      ictx.setTransform(pw / cv.w, 0, 0, ph / cv.h, 0, 0);
+      paintItems(ictx, cv.statics);
+      cv.staticImg = img;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(cv.staticImg, 0, 0);
+    ctx.setTransform(pw / cv.w, 0, 0, ph / cv.h, 0, 0);
+  }
+  paintItems(ctx, cv.items);
+}
+
+function paintItems(ctx, items) {
+  for (const [, it] of items) {
     ctx.setLineDash(it.dash || []);
     if (it.t === "text") {
       const L = textLayout(ctx, it);

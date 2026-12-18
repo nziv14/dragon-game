@@ -1370,12 +1370,17 @@ def draw_star(canvas, cx, cy, r, fill, width=3, tags=()):
 
 
 class Pen:
-    """Draws in local units around an origin; facing=-1 mirrors the drawing horizontally."""
+    """Draws in local units around an origin; facing=-1 mirrors the drawing horizontally.
+    angle (radians) turns the drawing; in a turned pen ovals become polygons and arcs aren't supported."""
 
-    def __init__(self, canvas, x, y, unit, facing=1, tags=()):
+    def __init__(self, canvas, x, y, unit, facing=1, tags=(), angle=0.0):
         self.c, self.x, self.y, self.u, self.facing, self.tags = canvas, x, y, unit, facing, tags
+        self.angle = angle
 
     def pt(self, x, y):
+        if self.angle:
+            cos, sin = math.cos(self.angle), math.sin(self.angle)
+            x, y = x * cos - y * sin, x * sin + y * cos
         return self.x + self.facing * x * self.u, self.y + y * self.u
 
     def _flat(self, coords):
@@ -1401,6 +1406,16 @@ class Pen:
         return self.c.create_line(self._flat(coords), tags=self.tags, **kw)
 
     def oval(self, x1, y1, x2, y2, **kw):
+        if self.angle and abs(abs(x2 - x1) - abs(y2 - y1)) > 1e-6:
+            cx, cy, rx, ry = (x1 + x2) / 2, (y1 + y2) / 2, abs(x2 - x1) / 2, abs(y2 - y1) / 2
+            coords = []
+            for i in range(16):
+                a = i * math.pi / 8
+                coords += [cx + rx * math.cos(a), cy + ry * math.sin(a)]
+            return self.poly(coords, smooth=True, **kw)
+        if self.angle:
+            (cx, cy), r = self.pt((x1 + x2) / 2, (y1 + y2) / 2), abs(x2 - x1) / 2 * self.u
+            return self.c.create_oval(cx - r, cy - r, cx + r, cy + r, tags=self.tags, **kw)
         return self.c.create_oval(*self._bbox(x1, y1, x2, y2), tags=self.tags, **kw)
 
     def circle(self, x, y, r, **kw):
@@ -1418,8 +1433,8 @@ class Pen:
         return self.poly([x, y + r, x - r, y - 0.1 * r, x - 0.55 * r, y - 0.85 * r, x, y - 0.35 * r,
                           x + 0.55 * r, y - 0.85 * r, x + r, y - 0.1 * r], fill=fill, outline="", smooth=True)
 
-    def sub(self, x, y, unit_factor):
-        return Pen(self.c, *self.pt(x, y), self.u * unit_factor, self.facing, self.tags)
+    def sub(self, x, y, unit_factor, angle=0.0):
+        return Pen(self.c, *self.pt(x, y), self.u * unit_factor, self.facing, self.tags, self.angle + angle)
 
 
 # ---------------------------------------------------------------- dragon
@@ -1612,184 +1627,392 @@ def dragon_mouth(stage, cx, cy, scale=1.0, facing=1):
 
 # ---------------------------------------------------------------- foods & chickens
 
+def _shade(p, x, y, rx, ry, color, edge=None, lw=0.5, shine=True):
+    """A round fruit body: darker on the lower right, a soft highlight and a shiny spot on the upper left."""
+    p.oval(x - rx, y - ry, x + rx, y + ry, fill=darken(color, 0.22), outline=edge or darken(color, 0.45),
+           width=p.w(lw))
+    p.oval(x - rx * 0.95, y - ry * 0.95, x + rx * 0.78, y + ry * 0.8, fill=color, outline="")
+    p.oval(x - rx * 0.7, y - ry * 0.72, x - rx * 0.05, y - ry * 0.15, fill=lighten(color, 0.18), outline="")
+    if shine:
+        p.oval(x - rx * 0.55, y - ry * 0.6, x - rx * 0.28, y - ry * 0.38, fill=lighten(color, 0.7), outline="")
+
+
+def _scaled(coords, factor, dx=0.0, dy=0.0):
+    """coords shrunk around their center and moved by (dx, dy)."""
+    xs, ys = coords[0::2], coords[1::2]
+    cx, cy = sum(xs) / len(xs), sum(ys) / len(ys)
+    out = []
+    for x, y in zip(xs, ys):
+        out += [cx + (x - cx) * factor + dx, cy + (y - cy) * factor + dy]
+    return out
+
+
+def _shade_poly(p, coords, color, lw=0.5, smooth=True):
+    """Like _shade, for a polygon outline."""
+    p.poly(coords, fill=darken(color, 0.22), outline=darken(color, 0.45), width=p.w(lw), smooth=smooth)
+    p.poly(_scaled(coords, 0.86, -0.06, -0.06), fill=color, outline="", smooth=smooth)
+
+
+def _leaf(p, x1, y1, x2, y2, color="#4E9F3D", width=0.32):
+    """A pointed leaf from (x1, y1) to (x2, y2) with a vein."""
+    dx, dy = x2 - x1, y2 - y1
+    nx, ny = -dy * width, dx * width
+    mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+    p.poly([x1, y1, mx + nx, my + ny, x2, y2, mx - nx, my - ny], fill=color, outline=darken(color, 0.3),
+           width=p.w(0.3), smooth=True)
+    p.poly([x1, y1, mx + nx * 0.8, my + ny * 0.8, x2, y2, mx, my], fill=lighten(color, 0.15), outline="",
+           smooth=True)
+    p.line([x1, y1, mx + nx * 0.1, my + ny * 0.1, x2, y2], fill=darken(color, 0.35), width=p.w(0.3), smooth=True)
+
+
+def _stem(p, coords, color="#7A5230", width=1.0):
+    p.line(coords, fill=color, width=p.w(width), capstyle="round", smooth=True)
+
+
 def _food_apple(p):
-    p.circle(0, 0.1, 0.85, fill="#E74C3C", outline=darken("#E74C3C"), width=p.w(0.6))
-    p.line([0, -0.7, 0.1, -1.0], fill="#8D5524", width=p.w(1.5))
-    p.oval(0.1, -0.95, 0.55, -0.7, fill=GREEN, outline="")
-    p.oval(-0.5, -0.3, -0.25, 0.05, fill=WHITE, outline="")
+    body = [0, -0.58, 0.38, -0.8, 0.82, -0.58, 0.95, 0.0, 0.72, 0.68, 0.32, 0.93, 0, 0.82, -0.32, 0.93,
+            -0.72, 0.68, -0.95, 0.0, -0.82, -0.58, -0.38, -0.8]
+    _shade_poly(p, body, "#D7262B")
+    p.poly([-0.75, -0.35, -0.45, -0.65, -0.2, -0.5, -0.45, 0.1, -0.78, 0.15], fill="#E5533A", outline="",
+           smooth=True)
+    for x in (-0.35, 0.1, 0.45):
+        p.line([x, -0.45, x + 0.05, 0.1, x - 0.02, 0.6], fill="#C01F25", width=p.w(0.4), smooth=True)
+    p.oval(-0.62, -0.5, -0.35, -0.22, fill="#F6A08A", outline="")
+    p.oval(-0.55, -0.45, -0.42, -0.32, fill=WHITE, outline="")
+    p.oval(-0.12, -0.66, 0.12, -0.52, fill="#8E1B1E", outline="")
+    _stem(p, [0, -0.6, 0.04, -0.85, 0.14, -1.02], width=1.3)
+    _leaf(p, 0.12, -0.82, 0.68, -1.0)
 
 
 def _food_cake(p):
-    p.rect(-0.85, -0.2, 0.85, 0.75, fill="#F8C291", outline=DARK, width=p.w(0.5))
-    p.line([-0.85, 0.25, 0.85, 0.25], fill=WHITE, width=p.w(1.2))
-    p.rect(-0.85, -0.45, 0.85, -0.1, fill="#FF9FF3", outline=DARK, width=p.w(0.5))
-    for x in (-0.6, -0.1, 0.4):
-        p.circle(x, -0.08, 0.12, fill="#FF9FF3", outline="")
-    p.circle(0, -0.62, 0.17, fill="#E74C3C", outline="")
+    """A slice of a layer cake with pink icing and a strawberry."""
+    lw = p.w(0.4)
+    p.poly([-0.95, 0.85, 0.6, 0.85, 0.6, -0.15, -0.95, -0.15], fill="#F2CF8E", outline="#B9894B", width=lw)
+    for y in (0.15, 0.5):
+        p.rect(-0.95, y, 0.6, y + 0.12, fill="#FFF3E0", outline="")
+        p.rect(-0.95, y + 0.12, 0.6, y + 0.17, fill="#E57373", outline="")
+    for x, y in ((-0.7, 0.0), (-0.2, 0.34), (0.3, 0.05), (-0.5, 0.7), (0.15, 0.68)):
+        p.oval(x - 0.04, y - 0.025, x + 0.04, y + 0.025, fill="#D9AD66", outline="")
+    p.poly([0.6, 0.85, 0.95, 0.55, 0.95, -0.42, 0.6, -0.15], fill="#E6BE7C", outline="#B9894B", width=lw)
+    p.poly([-0.95, -0.15, 0.6, -0.15, 0.95, -0.42, -0.6, -0.42], fill="#F8BBD0", outline="#D9839E", width=lw)
+    p.poly([-0.95, -0.17, 0.6, -0.17, 0.6, -0.02, 0.4, 0.06, 0.15, -0.03, -0.15, 0.1, -0.45, -0.02, -0.7, 0.06,
+            -0.95, -0.03], fill="#F48FB1", outline="", smooth=True)
+    p.oval(-0.55, -0.4, 0.05, -0.2, fill="#FFE4EC", outline="")
+    for x in (-0.55, -0.1, 0.35):
+        p.oval(x - 0.15, -0.48, x + 0.15, -0.28, fill=WHITE, outline="#F3D4DE", width=lw)
+    _food_strawberry(p.sub(0.0, -0.66, 0.32))
 
 
 def _food_watermelon(p):
-    p.arc(-0.95, -0.8, 0.95, 1.1, 180, 180, style="chord", fill=GREEN, outline=DARK, width=p.w(0.5))
-    p.arc(-0.8, -0.65, 0.8, 0.95, 180, 180, style="chord", fill="#FF6B81", outline="")
-    for x, y in ((-0.4, 0.35), (0, 0.55), (0.4, 0.35), (-0.15, 0.28), (0.2, 0.28)):
-        p.oval(x - 0.05, y - 0.08, x + 0.05, y + 0.08, fill=DARK, outline="")
+    p.arc(-1.0, -0.85, 1.0, 1.15, 180, 180, style="chord", fill="#2E7D32", outline="#1B5E20", width=p.w(0.5))
+    for i in range(5):
+        a = math.pi * (0.15 + 0.175 * i)
+        p.line([0.92 * math.cos(a), 0.15 + 0.92 * math.sin(a), 0.99 * math.cos(a), 0.15 + 0.99 * math.sin(a)],
+               fill="#1B5E20", width=p.w(1.4))
+    p.arc(-0.9, -0.75, 0.9, 1.05, 180, 180, style="chord", fill="#C5E1A5", outline="")
+    p.arc(-0.84, -0.69, 0.84, 0.99, 180, 180, style="chord", fill="#EF3E55", outline="")
+    p.arc(-0.6, -0.45, 0.6, 0.75, 200, 140, style="chord", fill="#F7697B", outline="")
+    for x, y in ((-0.5, 0.35), (-0.2, 0.55), (0.15, 0.6), (0.45, 0.38), (-0.25, 0.3), (0.15, 0.32), (0.0, 0.45)):
+        p.poly([x, y - 0.09, x + 0.045, y + 0.03, x, y + 0.08, x - 0.045, y + 0.03], fill="#2B1D16",
+               outline="", smooth=True)
+    p.line([-0.75, 0.2, 0.75, 0.2], fill="#F7697B", width=p.w(0.4))
 
 
 def _food_donut(p):
-    p.circle(0, 0, 0.85, fill="#E1A95F", outline=DARK, width=p.w(0.5))
-    p.circle(0, 0, 0.72, fill="#FD79A8", outline="")
-    p.circle(0, 0, 0.25, fill="#B8E994", outline=DARK, width=p.w(0.5))
-    for i, color in enumerate([YELLOW, BLUE, WHITE, GREEN, PURPLE, YELLOW, WHITE, BLUE]):
-        a = i * math.pi / 4 + 0.3
-        r = 0.48
-        p.line([r * math.cos(a), r * math.sin(a), r * math.cos(a) + 0.1, r * math.sin(a) + 0.08],
-               fill=color, width=p.w(1))
+    """A pink glazed donut seen from a little above, with sprinkles."""
+    p.oval(-0.95, -0.55, 0.95, 0.75, fill="#B97A3C", outline="#8A5426", width=p.w(0.5))
+    p.oval(-0.93, -0.65, 0.93, 0.6, fill="#D9A15F", outline="")
+    glaze = []
+    for i in range(14):
+        a = i * 2 * math.pi / 14
+        r = 0.84 if i % 2 else 0.74
+        glaze += [r * math.cos(a), -0.03 + 0.62 * r / 0.84 * math.sin(a)]
+    p.poly(glaze, fill="#F06292", outline="#C2185B", width=p.w(0.3), smooth=True)
+    p.oval(-0.6, -0.45, 0.2, -0.15, fill="#F8A5C2", outline="")
+    p.oval(-0.3, -0.2, 0.3, 0.15, fill="#8A5426", outline="")
+    p.oval(-0.3, -0.12, 0.3, 0.18, fill="#B97A3C", outline="")
+    rng = random.Random(7)
+    for color in ("#FFF176", "#81D4FA", WHITE, "#AED581", "#CE93D8", "#FFB74D") * 3:
+        for _ in range(20):
+            a, d = rng.uniform(0, 2 * math.pi), rng.uniform(0.42, 0.72)
+            x, y = d * math.cos(a), -0.03 + 0.62 * d / 0.84 * math.sin(a)
+            if not (abs(x) < 0.45 and abs(y) < 0.28):
+                break
+        t = rng.uniform(0, math.pi)
+        p.line([x - 0.07 * math.cos(t), y - 0.07 * math.sin(t), x + 0.07 * math.cos(t), y + 0.07 * math.sin(t)],
+               fill=color, width=p.w(0.7), capstyle="round")
 
 
 def _food_cupcake(p):
-    p.poly([-0.6, 0.1, 0.6, 0.1, 0.45, 0.9, -0.45, 0.9], fill="#74B9FF", outline=DARK, width=p.w(0.5))
-    for x in (-0.25, 0, 0.25):
-        p.line([x, 0.15, x * 0.8, 0.85], fill=WHITE, width=p.w(0.5))
-    for x, y, r in ((-0.35, -0.05, 0.35), (0.35, -0.05, 0.35), (0, -0.35, 0.4)):
-        p.circle(x, y, r, fill="#FFEAA7", outline="")
-    p.circle(0, -0.8, 0.15, fill="#E74C3C", outline="")
+    lw = p.w(0.4)
+    p.poly([-0.62, 0.15, 0.62, 0.15, 0.45, 0.95, -0.45, 0.95], fill="#EF9A9A", outline="#C26565", width=lw)
+    for i in range(7):
+        x = -0.6 + i * 0.2
+        p.line([x, 0.15, x * 0.75, 0.95], fill="#D97878", width=lw)
+    p.poly([0.2, 0.15, 0.62, 0.15, 0.45, 0.95, 0.15, 0.95], fill="#D98282", outline="")
+    p.oval(-0.66, -0.05, 0.66, 0.3, fill="#A86A3A", outline="#7A4A25", width=lw)
+    for x1, y1, x2, y2 in ((-0.72, -0.25, 0.72, 0.2), (-0.58, -0.55, 0.58, -0.12), (-0.4, -0.8, 0.4, -0.42)):
+        p.oval(x1, y1, x2, y2, fill="#F8BBD0", outline="#E091AE", width=lw)
+        p.arc(x1 + 0.08, y1 + 0.04, x2 - 0.2, y2 - 0.08, 100, 80, style="arc", outline=WHITE, width=p.w(0.6))
+    p.poly([-0.12, -0.75, 0, -0.98, 0.12, -0.75], fill="#F8BBD0", outline="#E091AE", width=lw, smooth=True)
+    _shade(p, 0.18, -0.85, 0.16, 0.16, "#C62828", lw=0.3)
+    _stem(p, [0.2, -0.98, 0.28, -1.12, 0.4, -1.18], color="#5D8A3A", width=0.5)
 
 
 def _food_strawberry(p):
-    p.poly([-0.75, -0.45, 0.75, -0.45, 0.5, 0.4, 0, 0.95, -0.5, 0.4], fill="#E74C3C", outline="", smooth=True)
-    for x, y in ((-0.35, -0.1), (0.3, -0.15), (0, 0.15), (-0.2, 0.45), (0.22, 0.45), (0.0, -0.3)):
-        p.circle(x, y, 0.05, fill=YELLOW, outline="")
-    p.poly([-0.5, -0.45, 0, -0.75, 0.5, -0.45, 0, -0.3], fill=GREEN, outline="")
+    body = [-0.8, -0.45, -0.35, -0.6, 0, -0.52, 0.35, -0.6, 0.8, -0.45, 0.75, 0.1, 0.45, 0.6, 0, 0.98,
+            -0.45, 0.6, -0.75, 0.1]
+    _shade_poly(p, body, "#D7263D")
+    p.oval(-0.6, -0.4, -0.3, 0.05, fill="#EE5266", outline="")
+    for x, y in ((-0.5, -0.2), (-0.15, -0.25), (0.2, -0.25), (0.5, -0.15), (-0.35, 0.15), (0.0, 0.1),
+                 (0.35, 0.15), (-0.15, 0.45), (0.18, 0.45), (0.0, 0.72), (-0.55, 0.05), (0.55, 0.12)):
+        p.oval(x - 0.06, y - 0.07, x + 0.06, y + 0.07, fill="#A8172B", outline="")
+        p.oval(x - 0.03, y - 0.05, x + 0.03, y + 0.03, fill="#F7D774", outline="")
+    for x, y in ((-0.72, -0.35), (-0.42, -0.72), (0.42, -0.72), (0.72, -0.35), (0.05, -0.22)):
+        _leaf(p, 0, -0.55, x, y, "#3C9A3C", 0.26)
+    _stem(p, [0, -0.6, 0.05, -0.88], color="#4C7A2E", width=0.9)
 
 
 def _food_icecream(p):
-    p.poly([-0.5, 0.0, 0.5, 0.0, 0, 1.0], fill="#E1A95F", outline=DARK, width=p.w(0.5))
-    p.line([-0.3, 0.1, 0.1, 0.7], fill=darken("#E1A95F"), width=p.w(0.5))
-    p.line([0.3, 0.1, -0.1, 0.7], fill=darken("#E1A95F"), width=p.w(0.5))
-    p.circle(0, -0.25, 0.5, fill="#FD79A8", outline="")
-    p.circle(0, -0.7, 0.38, fill="#FFF3D6", outline="")
-    p.circle(0.05, -1.05, 0.12, fill="#E74C3C", outline="")
+    lw = p.w(0.4)
+    p.poly([-0.55, -0.05, 0.55, -0.05, 0.02, 1.05, -0.02, 1.05], fill="#D9A35B", outline="#A8732E", width=lw)
+    for i in range(1, 5):
+        t = i / 5
+        p.line([-0.55 + 0.53 * t, -0.05 + 1.1 * t, -0.55 + 1.1 * t, -0.05], fill="#B8833F", width=lw)
+        p.line([0.55 - 0.53 * t, -0.05 + 1.1 * t, 0.55 - 1.1 * t, -0.05], fill="#B8833F", width=lw)
+    for cy, color in ((-0.25, "#F8BBD0"), (-0.72, "#FFF3D6")):
+        p.oval(-0.55, cy - 0.45, 0.55, cy + 0.35, fill=color, outline=darken(color, 0.25), width=lw)
+        p.poly([-0.6, cy + 0.05, -0.4, cy + 0.32, -0.25, cy + 0.15, -0.05, cy + 0.38, 0.15, cy + 0.15, 0.35,
+                cy + 0.3, 0.6, cy + 0.05, 0, cy - 0.1], fill=color, outline="", smooth=True)
+        p.oval(-0.38, cy - 0.35, -0.05, cy - 0.12, fill=lighten(color, 0.6), outline="")
+    for x, y in ((-0.2, -0.75), (0.15, -0.6), (0.25, -0.85), (-0.3, -0.55)):
+        p.oval(x - 0.06, y - 0.03, x + 0.06, y + 0.03, fill="#5D3A1A", outline="")
+    _shade(p, 0.05, -1.12, 0.15, 0.15, "#C62828", lw=0.3)
+    _stem(p, [0.08, -1.25, 0.2, -1.4], color="#5D8A3A", width=0.5)
 
 
 def _food_pizza(p):
-    p.poly([-0.8, -0.6, 0.8, -0.6, 0, 0.95], fill=YELLOW, outline=DARK, width=p.w(0.5))
-    p.line([-0.85, -0.62, 0.85, -0.62], fill="#E1A95F", width=p.w(3), capstyle="round")
-    for x, y in ((-0.3, -0.3), (0.25, -0.25), (0, 0.25)):
-        p.circle(x, y, 0.14, fill="#D63031", outline="")
+    """A slice of pepperoni pizza."""
+    p.poly([-0.85, -0.55, 0.85, -0.55, 0.05, 1.0, -0.05, 1.0], fill="#F4C95D", outline="#C99A3A", width=p.w(0.4))
+    p.poly([-0.78, -0.5, 0.78, -0.5, 0.55, -0.1, 0.3, 0.05, 0.25, 0.4, 0.05, 0.85, -0.2, 0.35, -0.45, 0.15,
+            -0.6, -0.15], fill="#FBE3A0", outline="", smooth=True)
+    for x, y in ((0.35, -0.2), (-0.2, 0.0), (0.0, 0.5)):
+        p.oval(x - 0.1, y - 0.06, x + 0.1, y + 0.06, fill="#E2A54A", outline="")
+    for x, y in ((-0.38, -0.3), (0.3, -0.32), (0.02, 0.15), (-0.05, -0.38)):
+        p.circle(x, y, 0.17, fill="#B83227", outline="#8E2219", width=p.w(0.3))
+        for dx, dy in ((-0.06, -0.04), (0.05, 0.05), (0.06, -0.06)):
+            p.circle(x + dx, y + dy, 0.025, fill="#7E1B14", outline="")
+    _leaf(p, -0.2, 0.3, 0.05, 0.42, "#2F8A3A", 0.35)
+    p.poly([-0.95, -0.5, -0.8, -0.82, 0, -0.92, 0.8, -0.82, 0.95, -0.5, 0, -0.55], fill="#C98642", outline="#8E5A28",
+           width=p.w(0.4), smooth=True)
+    p.line([-0.7, -0.72, 0, -0.8, 0.7, -0.72], fill="#E0A869", width=p.w(0.8), smooth=True, capstyle="round")
 
 
 def _food_banana(p):
     lw = p.w(0.5)
-    p.poly([-0.95, -0.55, -0.7, 0.2, -0.1, 0.6, 0.55, 0.45, 0.95, -0.15, 0.7, -0.05, 0.25, 0.15, -0.25, 0.1,
-            -0.65, -0.25, -0.8, -0.6], fill=YELLOW, outline=darken(YELLOW, 0.35), width=lw, smooth=True)
-    p.line([-0.75, -0.3, -0.35, 0.3, 0.2, 0.42, 0.7, 0.15], fill=darken(YELLOW, 0.15), width=lw, smooth=True)
-    p.line([0.85, -0.1, 0.98, -0.45], fill="#6D4C41", width=p.w(1.2), capstyle="round")
-    p.circle(-0.9, -0.6, 0.07, fill="#6D4C41", outline="")
+    outer = [-0.95, -0.55, -0.7, 0.2, -0.1, 0.62, 0.55, 0.48, 0.95, -0.15, 0.7, -0.05, 0.25, 0.15, -0.25, 0.1,
+             -0.65, -0.25, -0.8, -0.6]
+    p.poly(outer, fill="#E0B22A", outline="#9C7A17", width=lw, smooth=True)
+    p.poly([-0.88, -0.5, -0.68, 0.05, -0.12, 0.38, 0.5, 0.25, 0.85, -0.12, 0.7, -0.05, 0.25, 0.15, -0.25, 0.1,
+            -0.65, -0.25, -0.8, -0.58], fill="#F7D33C", outline="", smooth=True)
+    p.line([-0.78, -0.4, -0.55, 0.0, -0.1, 0.25, 0.4, 0.18], fill="#FBE77E", width=p.w(1), smooth=True)
+    p.line([-0.75, -0.3, -0.35, 0.3, 0.2, 0.45, 0.7, 0.15], fill="#C99A1E", width=lw, smooth=True)
+    for x, y in ((-0.4, 0.1), (0.1, 0.4), (0.35, 0.3), (-0.6, -0.15)):
+        p.oval(x - 0.04, y - 0.025, x + 0.04, y + 0.025, fill="#8A6A1A", outline="")
+    p.line([0.85, -0.1, 0.98, -0.45], fill="#6D5A2B", width=p.w(1.4), capstyle="round")
+    p.circle(-0.9, -0.6, 0.08, fill="#4E3B1F", outline="")
 
 
 def _food_cherries(p):
-    p.line([-0.4, 0.3, 0.1, -0.8], fill="#6D4C41", width=p.w(0.8))
-    p.line([0.4, 0.35, 0.1, -0.8], fill="#6D4C41", width=p.w(0.8))
-    p.oval(0.1, -0.95, 0.6, -0.7, fill=GREEN, outline="")
-    for x, y in ((-0.4, 0.4), (0.4, 0.45)):
-        p.circle(x, y, 0.35, fill="#C0392B", outline=DARK, width=p.w(0.4))
-        p.circle(x - 0.12, y - 0.12, 0.07, fill=WHITE, outline="")
+    _stem(p, [-0.4, 0.15, -0.25, -0.4, 0.1, -0.85], color="#6B8E23", width=0.7)
+    _stem(p, [0.42, 0.2, 0.35, -0.35, 0.1, -0.85], color="#6B8E23", width=0.7)
+    _leaf(p, 0.1, -0.85, 0.7, -0.75, "#4E9F3D")
+    for x, y in ((-0.42, 0.45), (0.42, 0.5)):
+        p.poly([x, y - 0.3, x + 0.25, y - 0.38, x + 0.38, y, x + 0.2, y + 0.36, x - 0.2, y + 0.36, x - 0.38, y,
+                x - 0.25, y - 0.38], fill="#7A0F1C", outline="#4A0810", width=p.w(0.4), smooth=True)
+        p.poly([x, y - 0.26, x + 0.18, y - 0.33, x + 0.3, y - 0.05, x + 0.1, y + 0.25, x - 0.22, y + 0.25,
+                x - 0.33, y - 0.03, x - 0.22, y - 0.33], fill="#B3192C", outline="", smooth=True)
+        p.oval(x - 0.22, y - 0.22, x - 0.06, y - 0.06, fill="#F28B95", outline="")
 
 
 def _food_orange(p):
-    p.circle(0, 0.1, 0.82, fill="#FFA502", outline=DARK, width=p.w(0.5))
-    for x, y in ((-0.35, 0.1), (0.2, 0.4), (0.3, -0.2), (-0.1, 0.55)):
-        p.circle(x, y, 0.04, fill=darken("#FFA502", 0.2), outline="")
-    p.oval(0.0, -0.95, 0.55, -0.65, fill=GREEN, outline="")
-    p.circle(-0.3, -0.2, 0.12, fill=lighten("#FFA502", 0.5), outline="")
+    _shade(p, 0, 0.08, 0.86, 0.84, "#F7931E")
+    rng = random.Random(4)
+    for _ in range(14):
+        a, d = rng.uniform(0, 2 * math.pi), 0.65 * math.sqrt(rng.random())
+        x, y = d * math.cos(a), 0.08 + d * math.sin(a)
+        p.circle(x, y, 0.03, fill="#D97706", outline="")
+    p.circle(0.05, -0.72, 0.07, fill="#7A8F2E", outline="")
+    _leaf(p, 0.05, -0.74, 0.62, -0.98, "#3F8F3A")
 
 
 def _food_pear(p):
-    p.poly([0, -0.75, 0.3, -0.4, 0.75, 0.35, 0.5, 0.9, -0.5, 0.9, -0.75, 0.35, -0.3, -0.4], fill="#C5E063",
-           outline=DARK, width=p.w(0.5), smooth=True)
-    p.line([0, -0.7, 0.1, -1.0], fill="#6D4C41", width=p.w(1))
-    p.oval(0.1, -1.0, 0.5, -0.8, fill=GREEN, outline="")
+    body = [0, -0.78, 0.28, -0.55, 0.4, -0.15, 0.78, 0.35, 0.55, 0.9, -0.55, 0.9, -0.78, 0.35, -0.4, -0.15,
+            -0.28, -0.55]
+    _shade_poly(p, body, "#B9D25B")
+    p.poly([-0.65, 0.35, -0.4, 0.05, -0.1, 0.35, -0.3, 0.75, -0.6, 0.72], fill="#D7C75A", outline="",
+           smooth=True)
+    rng = random.Random(5)
+    for _ in range(10):
+        x, y = rng.uniform(-0.45, 0.45), rng.uniform(-0.2, 0.75)
+        p.circle(x, y, 0.025, fill="#8A9A3A", outline="")
+    p.oval(-0.5, -0.05, -0.28, 0.25, fill="#E4F0A5", outline="")
+    _stem(p, [0, -0.72, 0.05, -0.92, 0.12, -1.05], width=1.1)
+    _leaf(p, 0.08, -0.9, 0.55, -1.0, "#4E9F3D")
 
 
 def _food_grapes(p):
-    for x, y in ((-0.45, -0.35), (0, -0.4), (0.45, -0.35), (-0.25, 0.05), (0.25, 0.05), (0, 0.45),
-                 (-0.5, 0.1), (0.5, 0.1)):
-        p.circle(x, y, 0.27, fill="#8E44AD", outline=DARK, width=p.w(0.4))
-        p.circle(x - 0.08, y - 0.08, 0.06, fill=lighten("#8E44AD", 0.6), outline="")
-    p.line([0, -0.65, 0.1, -1.0], fill="#6D4C41", width=p.w(1))
-    p.oval(0.1, -0.95, 0.6, -0.7, fill=GREEN, outline="")
+    for x, y in ((-0.45, -0.4), (0, -0.45), (0.45, -0.4), (-0.6, 0.0), (-0.2, -0.05), (0.2, -0.05), (0.6, 0.0),
+                 (-0.38, 0.38), (0.0, 0.35), (0.38, 0.38), (-0.18, 0.72), (0.18, 0.72), (0.0, 1.0)):
+        p.circle(x, y, 0.27, fill="#3E1F4D", outline="#2A1235", width=p.w(0.3))
+        p.circle(x - 0.03, y - 0.03, 0.23, fill="#6C3483", outline="")
+        p.circle(x - 0.06, y - 0.06, 0.14, fill="#7E4795", outline="")
+        p.circle(x - 0.1, y - 0.11, 0.05, fill="#D7BDE2", outline="")
+    _stem(p, [0, -0.65, 0.05, -0.85, 0.15, -1.02], color="#6B5B2E", width=1.1)
+    _leaf(p, 0.1, -0.9, 0.75, -0.75, "#4E9F3D", 0.4)
 
 
 def _food_carrot(p):
-    for x in (-0.25, 0, 0.25):
-        p.oval(x - 0.12, -1.0, x + 0.12, -0.45, fill=GREEN, outline="")
-    p.poly([-0.38, -0.55, 0.38, -0.55, 0.05, 1.0, -0.05, 1.0], fill="#E67E22", outline=DARK, width=p.w(0.5))
-    for y in (-0.2, 0.2, 0.55):
-        p.line([-0.25, y, -0.05, y], fill=darken("#E67E22", 0.3), width=p.w(0.5))
+    for ex in (-0.5, 0.0, 0.5):  # feathery leaves
+        _stem(p, [0, -0.55, ex * 0.5, -0.95, ex, -1.25], color="#4C9A2A", width=0.6)
+        for t in (0.35, 0.65, 0.95):
+            x, y = ex * t * t, -0.55 - 0.7 * t
+            _leaf(p, x, y, x - 0.28, y - 0.12, "#5DAE3A", 0.3)
+            _leaf(p, x, y, x + 0.28, y - 0.12, "#5DAE3A", 0.3)
+    body = [-0.38, -0.55, 0.38, -0.55, 0.3, -0.05, 0.12, 0.65, 0.02, 1.02, -0.06, 0.65, -0.3, -0.05]
+    p.poly(body, fill="#D9661A", outline="#A9480E", width=p.w(0.5), smooth=True)
+    p.poly([-0.36, -0.52, 0.12, -0.52, 0.05, 0.2, -0.04, 0.9, -0.1, 0.5, -0.28, -0.05], fill="#F28A2E",
+           outline="", smooth=True)
+    p.line([-0.25, -0.4, -0.12, 0.3], fill="#F7B27A", width=p.w(0.8), smooth=True)
+    for y, w in ((-0.3, 0.28), (0.0, 0.22), (0.3, 0.16), (0.55, 0.1)):
+        p.line([-w, y, -w * 0.3, y + 0.04], fill="#B5530F", width=p.w(0.4))
+        p.line([w * 0.9, y + 0.08, w * 0.3, y + 0.1], fill="#B5530F", width=p.w(0.4))
 
 
 def _food_cucumber(p):
-    p.poly([-0.9, 0.6, -0.6, 0.85, 0.9, -0.6, 0.6, -0.85], fill="#27AE60", outline=DARK, width=p.w(0.5),
-           smooth=True)
-    for x, y in ((-0.4, 0.4), (0, 0.05), (0.4, -0.3), (-0.2, 0.15), (0.2, -0.15)):
-        p.circle(x, y, 0.05, fill="#A3E4A1", outline="")
+    body = [-0.95, 0.65, -0.85, 0.45, 0.6, -0.85, 0.85, -0.95, 0.95, -0.7, -0.55, 0.92, -0.78, 0.92]
+    p.poly(body, fill="#1F5E2A", outline="#123D1A", width=p.w(0.5), smooth=True)
+    p.poly([-0.9, 0.6, -0.8, 0.42, 0.65, -0.86, 0.82, -0.9, 0.7, -0.68, -0.72, 0.72], fill="#2E7D32",
+           outline="", smooth=True)
+    p.line([-0.72, 0.5, 0.7, -0.76], fill="#5E9E4A", width=p.w(1.3), capstyle="round")
+    p.line([-0.62, 0.72, 0.8, -0.58], fill="#3F8A3F", width=p.w(0.6), capstyle="round")
+    rng = random.Random(6)
+    for _ in range(9):
+        t = rng.uniform(-0.6, 0.6)
+        x, y = t + rng.uniform(-0.1, 0.1), -t * 1.05 + rng.uniform(-0.08, 0.12)
+        p.circle(x, y, 0.035, fill="#B9D7A0", outline="")
+    p.circle(0.86, -0.82, 0.07, fill="#7B6A3A", outline="")
 
 
 def _food_tomato(p):
-    p.oval(-0.85, -0.55, 0.85, 0.85, fill="#E74C3C", outline=DARK, width=p.w(0.5))
-    p.poly([0, -0.7, 0.15, -0.45, 0.5, -0.55, 0.25, -0.35, 0.3, -0.15, 0, -0.3, -0.3, -0.15, -0.25, -0.35,
-            -0.5, -0.55, -0.15, -0.45], fill=GREEN, outline="")
-    p.circle(-0.4, 0.0, 0.12, fill=lighten("#E74C3C", 0.5), outline="")
+    _shade(p, 0, 0.12, 0.9, 0.76, "#E0352B")
+    p.line([-0.35, -0.45, -0.5, 0.1, -0.35, 0.6], fill="#C92A22", width=p.w(0.4), smooth=True)
+    p.line([0.35, -0.45, 0.5, 0.1, 0.35, 0.6], fill="#C92A22", width=p.w(0.4), smooth=True)
+    for x, y in ((-0.6, -0.45), (-0.32, -0.78), (0.32, -0.78), (0.6, -0.45), (0.05, -0.25)):
+        _leaf(p, 0, -0.58, x, y, "#3C8D2F", 0.22)
+    _stem(p, [0, -0.58, 0.04, -0.82], color="#3C8D2F", width=1.1)
 
 
 def _food_pepper(p):
-    p.poly([-0.7, -0.4, 0.7, -0.4, 0.65, 0.5, 0.3, 0.95, 0, 0.75, -0.3, 0.95, -0.65, 0.5], fill="#D63031",
-           outline=DARK, width=p.w(0.5), smooth=True)
-    p.rect(-0.1, -0.75, 0.1, -0.38, fill=GREEN, outline="")
-    p.line([-0.35, -0.2, -0.3, 0.5], fill=lighten("#D63031", 0.5), width=p.w(1))
+    """A red bell pepper with three lobes."""
+    body = [-0.72, -0.42, -0.35, -0.62, 0.35, -0.62, 0.72, -0.42, 0.8, 0.25, 0.62, 0.85, 0.3, 0.95, 0, 0.82,
+            -0.3, 0.95, -0.62, 0.85, -0.8, 0.25]
+    _shade_poly(p, body, "#D7261E")
+    p.line([-0.25, -0.5, -0.3, 0.3, -0.18, 0.88], fill="#A81812", width=p.w(0.6), smooth=True)
+    p.line([0.25, -0.5, 0.3, 0.3, 0.18, 0.88], fill="#A81812", width=p.w(0.6), smooth=True)
+    p.line([-0.55, -0.3, -0.6, 0.3], fill="#F2695F", width=p.w(1.2), capstyle="round")
+    p.line([-0.48, -0.32, -0.5, 0.15], fill="#FBC4BE", width=p.w(0.5), capstyle="round")
+    p.oval(-0.38, -0.72, 0.38, -0.5, fill="#3D7A2A", outline="#2A5A1C", width=p.w(0.4))
+    _stem(p, [0, -0.66, 0.02, -0.85, 0.14, -0.98], color="#4C8A2E", width=1.6)
 
 
 def _food_corn(p):
-    p.oval(-0.4, -0.95, 0.4, 0.85, fill=YELLOW, outline=DARK, width=p.w(0.5))
-    for y in (-0.6, -0.3, 0.0, 0.3):
-        p.line([-0.35, y, 0.35, y], fill=darken(YELLOW, 0.2), width=p.w(0.4))
-    p.line([0, -0.9, 0, 0.8], fill=darken(YELLOW, 0.2), width=p.w(0.4))
-    p.poly([-0.3, 1.0, -0.75, -0.2, -0.2, 0.3], fill=GREEN, outline="")
-    p.poly([0.3, 1.0, 0.75, -0.2, 0.2, 0.3], fill=GREEN, outline="")
+    p.oval(-0.42, -0.95, 0.42, 0.88, fill="#E3A81E", outline="#B5800F", width=p.w(0.4))
+    for row in range(9):
+        y = -0.78 + row * 0.19
+        half = 0.38 * math.sqrt(max(0.0, 1 - (y / 0.92) ** 2))
+        n = 4
+        for i in range(n):
+            x = -half + (i + 0.5) * 2 * half / n
+            w, h = half / n * 0.95, 0.09
+            p.oval(x - w, y - h, x + w, y + h, fill="#F9D44A", outline="#D9A21C", width=p.w(0.2))
+            p.oval(x - w * 0.6, y - h * 0.7, x - w * 0.05, y - h * 0.1, fill="#FDEB9A", outline="")
+    p.poly([-0.15, 1.0, -0.8, 0.1, -0.7, -0.6, -0.45, -0.1, -0.3, 0.55], fill="#6FAE3A", outline="#3F7A1F",
+           width=p.w(0.4), smooth=True)
+    p.poly([0.15, 1.0, 0.85, 0.05, 0.75, -0.45, 0.45, 0.0, 0.25, 0.55], fill="#8BC34A", outline="#3F7A1F",
+           width=p.w(0.4), smooth=True)
+    p.line([-0.55, -0.2, -0.3, 0.6], fill="#A5D46A", width=p.w(0.5), smooth=True)
 
 
 def _food_broccoli(p):
-    p.poly([-0.2, 0.0, 0.2, 0.0, 0.3, 0.95, -0.3, 0.95], fill="#A3E4A1", outline=DARK, width=p.w(0.4))
-    for x, y, r in ((-0.45, -0.2, 0.35), (0.45, -0.2, 0.35), (0, -0.5, 0.4), (-0.2, -0.05, 0.3),
-                    (0.2, -0.05, 0.3)):
-        p.circle(x, y, r, fill="#27AE60", outline="#1E8449", width=p.w(0.4))
+    p.poly([-0.18, 0.1, 0.18, 0.1, 0.28, 0.98, -0.28, 0.98], fill="#9CCC65", outline="#689F38", width=p.w(0.4))
+    p.line([0, 0.2, -0.45, -0.15], fill="#9CCC65", width=p.w(2), capstyle="round")
+    p.line([0, 0.2, 0.45, -0.15], fill="#9CCC65", width=p.w(2), capstyle="round")
+    p.line([-0.08, 0.3, -0.12, 0.9], fill="#C5E1A5", width=p.w(0.6))
+    rng = random.Random(8)
+    for x, y, r in ((-0.55, -0.2, 0.32), (0.55, -0.2, 0.32), (-0.3, -0.5, 0.36), (0.3, -0.5, 0.36),
+                    (0, -0.72, 0.34), (0, -0.25, 0.34), (-0.25, -0.05, 0.25), (0.25, -0.05, 0.25)):
+        p.circle(x, y, r, fill="#1E6B2B", outline="#154D1F", width=p.w(0.3))
+        for _ in range(4):
+            a, d = rng.uniform(0, 2 * math.pi), rng.uniform(0, r * 0.55)
+            p.circle(x + d * math.cos(a) - 0.04, y + d * math.sin(a) - 0.04, r * 0.35,
+                     fill=rng.choice(["#2E8B3D", "#388E3C", "#43A047"]), outline="")
+    for x, y in ((-0.35, -0.6), (0.1, -0.85), (0.35, -0.55), (-0.6, -0.3)):
+        p.circle(x, y, 0.06, fill="#7CC576", outline="")
 
 
 def _food_hamburger(p):
-    lw = p.w(0.5)
-    p.arc(-0.85, -0.95, 0.85, 0.05, 0, 180, style="chord", fill="#E1A95F", outline=DARK, width=lw)
-    for x, y in ((-0.4, -0.6), (0, -0.75), (0.4, -0.6), (-0.15, -0.5), (0.25, -0.45)):
-        p.oval(x - 0.06, y - 0.03, x + 0.06, y + 0.03, fill=WHITE, outline="")
-    p.line([-0.9, -0.38, -0.6, -0.28, -0.3, -0.38, 0, -0.28, 0.3, -0.38, 0.6, -0.28, 0.9, -0.38], fill=GREEN,
-           width=p.w(2))
-    p.poly([-0.8, -0.3, 0.8, -0.3, 0.2, 0.0], fill=YELLOW, outline="")
-    p.rect(-0.85, -0.15, 0.85, 0.25, fill="#6D3A1B", outline=DARK, width=lw)
-    p.arc(-0.85, 0.05, 0.85, 0.85, 180, 180, style="chord", fill="#E1A95F", outline=DARK, width=lw)
+    lw = p.w(0.4)
+    p.arc(-0.9, 0.2, 0.9, 1.0, 180, 180, style="chord", fill="#C8823A", outline="#8E5A24", width=lw)
+    p.rect(-0.88, 0.45, 0.88, 0.6, fill="#E2B076", outline="")
+    p.poly([-0.95, 0.15, -0.8, 0.45, 0.8, 0.45, 0.95, 0.15, 0.8, 0.0, -0.8, 0.0], fill="#5A3416",
+           outline="#3A200C", width=lw, smooth=True)
+    for x in (-0.55, -0.15, 0.25, 0.6):
+        p.line([x, 0.12, x + 0.15, 0.3], fill="#3A200C", width=lw)
+    p.poly([-0.9, 0.02, 0.9, 0.02, 0.75, 0.25, 0.55, 0.05, 0.1, 0.32, -0.2, 0.05, -0.6, 0.28, -0.75, 0.05],
+           fill="#F9C531", outline="#D99A0E", width=lw)
+    p.rect(-0.8, -0.14, 0.8, 0.0, fill="#D9362B", outline="#A82419", width=lw)
+    p.line([-1.0, -0.12, -0.75, -0.02, -0.5, -0.14, -0.25, -0.02, 0, -0.14, 0.25, -0.02, 0.5, -0.14, 0.75, -0.02,
+            1.0, -0.12], fill="#6DB33F", width=p.w(1.8), smooth=True)
+    p.arc(-0.92, -1.0, 0.92, 0.25, 0, 180, style="chord", fill="#C8823A", outline="#8E5A24", width=lw)
+    p.arc(-0.8, -0.92, 0.65, 0.1, 30, 130, style="chord", fill="#DE9B4E", outline="")
+    p.oval(-0.55, -0.82, -0.15, -0.6, fill="#ECB678", outline="")
+    for x, y in ((-0.5, -0.55), (-0.15, -0.72), (0.2, -0.65), (0.5, -0.45), (-0.1, -0.45), (0.25, -0.38),
+                 (-0.6, -0.3)):
+        p.oval(x - 0.07, y - 0.035, x + 0.07, y + 0.035, fill="#FFF3D6", outline="#E0CFA8", width=1)
 
 
 def _food_hotdog(p):
-    lw = p.w(0.5)
-    p.oval(-0.9, -0.15, 0.9, 0.6, fill="#E1A95F", outline=DARK, width=lw)
-    p.oval(-1.0, -0.25, 1.0, 0.2, fill="#C0392B", outline=DARK, width=lw)
-    p.line([-0.75, -0.05, -0.5, -0.15, -0.25, -0.05, 0, -0.15, 0.25, -0.05, 0.5, -0.15, 0.75, -0.05],
-           fill=YELLOW, width=p.w(1.2))
-    p.oval(-0.8, 0.15, 0.8, 0.5, fill=lighten("#E1A95F", 0.2), outline="")
+    lw = p.w(0.4)
+    p.oval(-0.92, -0.05, 0.92, 0.7, fill="#C8823A", outline="#8E5A24", width=lw)
+    p.oval(-0.85, 0.0, 0.85, 0.5, fill="#E2A75E", outline="")
+    p.oval(-1.0, -0.3, 1.0, 0.25, fill="#A8432A", outline="#6E2515", width=lw)
+    p.oval(-0.9, -0.25, 0.85, 0.05, fill="#C0583A", outline="")
+    p.line([-0.7, -0.17, 0.6, -0.17], fill="#E08A6E", width=p.w(0.6), capstyle="round")
+    p.line([-0.7, -0.05, -0.5, -0.15, -0.3, -0.03, -0.1, -0.15, 0.1, -0.03, 0.3, -0.15, 0.5, -0.03, 0.7, -0.13],
+           fill="#F4C430", width=p.w(1.1), smooth=True, capstyle="round")
+    p.oval(-0.88, 0.2, 0.88, 0.75, fill="#C8823A", outline="#8E5A24", width=lw)
+    p.oval(-0.7, 0.25, 0.4, 0.45, fill="#DE9B4E", outline="")
 
 
 def _food_cookie(p):
-    p.circle(0, 0, 0.85, fill="#D4A15A", outline=DARK, width=p.w(0.5))
-    for x, y in ((-0.4, -0.3), (0.2, -0.45), (0.45, 0.1), (-0.1, 0.1), (-0.45, 0.35), (0.15, 0.5)):
-        p.circle(x, y, 0.11, fill="#4E2A0E", outline="")
+    rng = random.Random(9)
+    edge = []
+    for i in range(16):
+        a, r = i * math.pi / 8, rng.uniform(0.86, 0.95)
+        edge += [r * math.cos(a), r * math.sin(a)]
+    p.poly(edge, fill="#B0763A", outline="#7E4E22", width=p.w(0.4), smooth=True)
+    p.poly(_scaled(edge, 0.86, -0.04, -0.04), fill="#D6A15E", outline="", smooth=True)
+    p.oval(-0.5, -0.55, 0.1, -0.2, fill="#E3B677", outline="")
+    for x1, y1, x2, y2 in ((-0.35, 0.05, -0.05, 0.2), (0.2, -0.25, 0.45, -0.05)):
+        p.line([x1, y1, (x1 + x2) / 2 + 0.05, (y1 + y2) / 2 - 0.05, x2, y2], fill="#A86E35", width=p.w(0.4))
+    for x, y in ((-0.45, -0.2), (0.2, -0.5), (0.5, 0.2), (-0.1, 0.4), (-0.5, 0.4), (0.15, 0.05), (0.45, -0.35)):
+        pts = []
+        for i in range(5):
+            a, r = i * 2 * math.pi / 5 + rng.uniform(0, 0.6), rng.uniform(0.08, 0.13)
+            pts += [x + r * math.cos(a), y + r * math.sin(a)]
+        p.poly(pts, fill="#3E2312", outline="", smooth=True)
+        p.circle(x - 0.03, y - 0.03, 0.03, fill="#7A4A2A", outline="")
 
 
 FOOD_DRAWERS = {
@@ -1824,65 +2047,164 @@ def draw_chicken(canvas, x, y, r, tags=()):
 
 # ---------------------------------------------------------------- pizza
 
-SAUCE_COLORS = {"tomato_sauce": "#D63031", "cream_sauce": "#FDF5E6"}
-CHEESE = "#FFD866"
+SAUCE_COLORS = {"tomato_sauce": "#C8341F", "cream_sauce": "#F6EAD0"}
+CHEESE = "#FBE3A0"
+TOPPING_SIZE = {"olives": 0.085, "mushrooms": 0.115, "corn": 0.085, "pepper": 0.12, "onion": 0.12,
+                "pineapple": 0.14, "basil": 0.15}
 
 
-def _topping(p, kind):
-    """One topping piece around p's origin (unit = piece radius)."""
+def _wobbly(rng, r, n=18, jitter=0.04, cx=0.0, cy=0.0):
+    """Points of a roughly round, slightly uneven outline."""
+    pts = []
+    for i in range(n):
+        a, d = i * 2 * math.pi / n, r * (1 + rng.uniform(-jitter, jitter))
+        pts += [cx + d * math.cos(a), cy + d * math.sin(a)]
+    return pts
+
+
+def _band(r1, r2, a1, a2, n=10):
+    """Points of a curved strip between radii r1 < r2 from angle a1 to a2 (degrees)."""
+    outer, inner = [], []
+    for i in range(n + 1):
+        a = math.radians(a1 + (a2 - a1) * i / n)
+        outer += [r2 * math.cos(a), r2 * math.sin(a)]
+        inner = [r1 * math.cos(a), r1 * math.sin(a)] + inner
+    return outer + inner
+
+
+def _arc_pts(r, a1, a2, n=8):
+    pts = []
+    for i in range(n + 1):
+        a = math.radians(a1 + (a2 - a1) * i / n)
+        pts += [r * math.cos(a), r * math.sin(a)]
+    return pts
+
+
+def _topping(p, kind, under=CHEESE):
+    """One topping piece around p's origin (unit = piece radius); under = the color showing through holes."""
     if kind == "olives":
-        p.circle(0, 0, 1, fill="#2D3436", outline="")
-        p.circle(0, 0, 0.4, fill=SAUCE_COLORS["tomato_sauce"], outline="")
+        p.circle(0, 0, 1, fill="#2B2A28", outline="#111111", width=p.w(0.6))
+        p.circle(0.06, 0.06, 0.42, fill=under, outline="#111111", width=p.w(0.5))
+        p.line(_arc_pts(0.72, 195, 265, 4), fill="#7A7A7A", width=p.w(1.2), smooth=True, capstyle="round")
     elif kind == "mushrooms":
-        p.arc(-1, -0.9, 1, 0.9, 0, 180, style="chord", fill="#C8A27A", outline="#8D6E63", width=p.w(1))
-        p.rect(-0.35, 0, 0.35, 0.8, fill="#EAD7C0", outline="#8D6E63", width=p.w(1))
+        body = [-1, 0.1, -0.92, -0.45, -0.5, -0.85, 0, -0.95, 0.5, -0.85, 0.92, -0.45, 1, 0.1, 0.55, 0.18,
+                0.36, 0.22, 0.42, 0.95, -0.42, 0.95, -0.36, 0.22, -0.55, 0.18]
+        p.poly(body, fill="#EADBC4", outline="#8B6A4A", width=p.w(0.7), smooth=True)
+        p.line([-0.85, 0.0, -0.8, -0.42, -0.45, -0.75, 0, -0.84, 0.45, -0.75, 0.8, -0.42, 0.85, 0.0],
+               fill="#A47A55", width=p.w(1.4), smooth=True)
+        p.line([-0.5, 0.1, 0.5, 0.1], fill="#C4A887", width=p.w(0.6))
+        p.line([-0.15, 0.3, -0.12, 0.8], fill="#F7EEDF", width=p.w(0.7))
     elif kind == "corn":
-        p.circle(0, 0, 0.6, fill="#F9CA24", outline="#E1A95F", width=p.w(1))
+        for x, y in ((-0.45, 0.3), (0.45, 0.3), (0.0, -0.42)):
+            p.oval(x - 0.42, y - 0.48, x + 0.42, y + 0.42, fill="#F5C518", outline="#C99A0E", width=p.w(0.5))
+            p.circle(x - 0.12, y - 0.15, 0.14, fill="#FCE68A", outline="")
     elif kind == "pepper":
-        p.arc(-1, -1, 1, 1, 20, 290, style="arc", outline="#27AE60", width=p.w(4))
+        p.poly(_band(0.68, 1, 200, 340), fill="#3E9B3A", outline="#25672A", width=p.w(0.5))
+        p.line(_arc_pts(0.86, 210, 330), fill="#7CC45E", width=p.w(0.8), smooth=True)
     elif kind == "onion":
-        p.circle(0, 0, 1, outline="#A55EEA", width=p.w(3), fill="")
+        for r1, r2, a1, a2 in ((0.82, 1, 0, 270), (0.5, 0.66, 40, 300)):
+            p.poly(_band(r1, r2, a1, a2, 14), fill="#ECD7E9", outline="#8E3B7A", width=p.w(0.6), smooth=True)
     elif kind == "pineapple":
-        p.poly([-0.9, -0.5, 0.9, -0.5, 0.5, 0.6, -0.5, 0.6], fill="#FFE066", outline="#E1A95F", width=p.w(1))
+        p.poly(_band(0.45, 1, -35, 35, 4), fill="#F6CF45", outline="#C99A0E", width=p.w(0.5))
+        p.line(_arc_pts(0.5, -30, 30, 4), fill="#E7B52F", width=p.w(1.4))
+        for a in (-18, 0, 18):
+            ra = math.radians(a)
+            p.line([0.6 * math.cos(ra), 0.6 * math.sin(ra), 0.92 * math.cos(ra), 0.92 * math.sin(ra)],
+                   fill="#E0B030", width=p.w(0.4))
     elif kind == "basil":
-        p.poly([-1, 0, -0.3, -0.6, 1, 0, -0.3, 0.6], fill="#2ECC71", outline="#1E8449", smooth=True,
-               width=p.w(1))
+        _leaf(p, -1, 0, 1, 0, "#2F8A3A", 0.36)
 
 
 def draw_ingredient(canvas, kind, x, y, r, tags=()):
-    """Icon of a pizza ingredient (jar of sauce, cheese wedge, or a pile of a topping)."""
+    """Icon of a pizza ingredient: a jar of sauce, a wedge of cheese, or a bowl of a topping."""
     p = Pen(canvas, x, y, r, tags=tags)
+    lw = p.w(0.5)
     if kind in SAUCE_COLORS:
-        p.rect(-0.7, -0.5, 0.7, 0.9, fill=SAUCE_COLORS[kind], outline=DARK, width=p.w(0.6))
-        p.rect(-0.8, -0.8, 0.8, -0.5, fill="#B2BEC3", outline=DARK, width=p.w(0.6))
-        p.rect(-0.45, 0, 0.45, 0.5, fill=WHITE, outline="")
+        color = SAUCE_COLORS[kind]
+        p.poly([-0.65, -0.45, 0.65, -0.45, 0.75, 0.0, 0.7, 0.95, -0.7, 0.95, -0.75, 0.0], fill=color,
+               outline=darken(color, 0.4), width=lw, smooth=True)
+        p.rect(-0.72, 0.05, 0.72, 0.6, fill="#FFF8E1", outline=darken("#FFF8E1", 0.2), width=lw)
+        if kind == "tomato_sauce":
+            _food_tomato(p.sub(0, 0.33, 0.24))
+        else:
+            p.poly([0, 0.12, 0.17, 0.4, 0, 0.52, -0.17, 0.4], fill="#E3D3B0", outline="#B9A47A", width=lw,
+                   smooth=True)
+        p.line([-0.5, -0.3, -0.55, 0.0], fill=lighten(color, 0.5), width=p.w(1), capstyle="round")
+        p.rect(-0.7, -0.85, 0.7, -0.45, fill="#B0BEC5", outline="#607D8B", width=lw)
+        for lx in (-0.45, -0.15, 0.15, 0.45):
+            p.line([lx, -0.8, lx, -0.5], fill="#90A4AE", width=lw)
+        p.line([-0.62, -0.76, 0.62, -0.76], fill="#ECEFF1", width=lw)
     elif kind == "cheese":
-        p.poly([-0.9, 0.6, 0.9, 0.6, 0.9, -0.1, -0.9, 0.2], fill=CHEESE, outline=DARK, width=p.w(0.6))
-        p.poly([-0.9, 0.2, 0.9, -0.1, 0.4, -0.6], fill=lighten(CHEESE, 0.3), outline=DARK, width=p.w(0.6))
-        for hx, hy in ((-0.4, 0.4), (0.3, 0.25), (0.55, 0.45)):
-            p.circle(hx, hy, 0.1, fill="#E1A95F", outline="")
+        p.poly([-0.9, 0.7, 0.9, 0.7, 0.9, -0.05, -0.9, 0.25], fill="#F9D65C", outline="#C99A1E", width=lw)
+        p.poly([-0.9, 0.25, 0.9, -0.05, 0.45, -0.65], fill="#FCE38A", outline="#C99A1E", width=lw)
+        for hx, hy, hr in ((-0.45, 0.45, 0.13), (0.25, 0.3, 0.1), (0.6, 0.5, 0.08), (0.35, -0.18, 0.07)):
+            p.oval(hx - hr, hy - hr * 0.8, hx + hr, hy + hr * 0.8, fill="#E0B23A", outline="#C99A1E", width=1)
     else:
-        for dx, dy in ((-0.45, 0.35), (0.45, 0.35), (0, -0.3)):
-            _topping(p.sub(dx, dy, 0.42), kind)
+        p.oval(-0.95, -0.1, 0.95, 0.3, fill="#CFD8DC", outline="#90A4AE", width=lw)
+        size = 0.42 * TOPPING_SIZE[kind] / 0.115
+        for i, (dx, dy) in enumerate(((-0.4, 0.0), (0.4, 0.0), (0.0, -0.25))):
+            _topping(p.sub(dx, dy, size, 0.9 * i), kind, "#CFD8DC")
+        p.arc(-0.95, -0.65, 0.95, 0.85, 180, 180, style="chord", fill="#FAFAFA", outline="#90A4AE", width=lw)
+        p.line([-0.6, 0.45, -0.3, 0.62], fill=WHITE, width=p.w(1), capstyle="round")
 
 
 def draw_pizza(canvas, x, y, r, layers=(), tags=()):
     """A pizza seen from above. layers: list of (ingredient, quantity) in the order they were added."""
     p = Pen(canvas, x, y, r, tags=tags)
-    p.circle(0, 0, 1, fill="#E1A95F", outline="#B9770E", width=p.w(1))
-    p.circle(0, 0, 0.86, fill="#F6D7A7", outline="")
+    rng = random.Random(11)
+    crust = _wobbly(rng, 1.0, 26, 0.025)
+    p.poly(crust, fill="#B8742F", outline="#7E4A1C", width=p.w(0.6), smooth=True)
+    p.poly(_scaled(crust, 0.96, -0.012, -0.018), fill="#D9994E", outline="", smooth=True)
+    p.line(_arc_pts(0.93, 200, 280), fill="#EEC27F", width=p.w(0.6), smooth=True, capstyle="round")
+    for _ in range(12):
+        a, d = rng.uniform(0, 2 * math.pi), rng.uniform(0.88, 0.95)
+        bx, by = d * math.cos(a), d * math.sin(a)
+        p.oval(bx - 0.05, by - 0.035, bx + 0.05, by + 0.035, fill="#9A5A22", outline="")
+    p.poly(_wobbly(rng, 0.85, 22, 0.02), fill="#F1D3A0", outline="#CF9A58", width=p.w(0.4), smooth=True)
+    top = "#F1D3A0"
     for kind, quantity in layers:
-        rng = random.Random(kind)
+        lr = random.Random(kind)
         if kind in SAUCE_COLORS:
-            p.circle(0, 0, 0.82, fill=SAUCE_COLORS[kind], outline="")
+            color = SAUCE_COLORS[kind]
+            p.poly(_wobbly(lr, 0.8, 24, 0.035), fill=color, outline=darken(color, 0.12), width=p.w(0.3),
+                   smooth=True)
+            for _ in range(16):
+                a, d = lr.uniform(0, 2 * math.pi), 0.72 * math.sqrt(lr.random())
+                p.circle(d * math.cos(a), d * math.sin(a), lr.uniform(0.03, 0.07),
+                         fill=lr.choice([darken(color, 0.12), lighten(color, 0.12)]), outline="")
+            for _ in range(18):
+                a, d = lr.uniform(0, 2 * math.pi), 0.75 * math.sqrt(lr.random())
+                fleck = "#4F7A2A" if kind == "tomato_sauce" else "#3A3A3A"
+                p.circle(d * math.cos(a), d * math.sin(a), 0.012, fill=fleck, outline="")
+            top = color
         elif kind == "cheese":
-            for _ in range(10 + 2 * quantity):
-                a, d = rng.uniform(0, 2 * math.pi), 0.72 * math.sqrt(rng.random())
-                p.circle(d * math.cos(a), d * math.sin(a), rng.uniform(0.12, 0.2), fill=CHEESE, outline="")
+            big = min(0.5 + 0.05 * quantity, 0.76)
+            p.poly(_wobbly(lr, big, 20, 0.08), fill=CHEESE, outline="#EBC873", width=p.w(0.3), smooth=True)
+            for _ in range(3 + min(quantity, 8)):
+                a = lr.uniform(0, 2 * math.pi)
+                d, br = big * lr.uniform(0.75, 0.95), lr.uniform(0.1, 0.17)
+                p.poly(_wobbly(lr, br, 10, 0.15, d * math.cos(a), d * math.sin(a)), fill=CHEESE, outline="",
+                       smooth=True)
+            for _ in range(5):
+                a, d = lr.uniform(0, 2 * math.pi), big * 0.6 * math.sqrt(lr.random())
+                p.poly(_wobbly(lr, lr.uniform(0.08, 0.14), 8, 0.2, d * math.cos(a), d * math.sin(a)),
+                       fill="#FFF3CF", outline="", smooth=True)
+            for _ in range(4 + min(quantity, 6)):
+                a, d = lr.uniform(0, 2 * math.pi), big * 0.85 * math.sqrt(lr.random())
+                bx, by, br = d * math.cos(a), d * math.sin(a), lr.uniform(0.035, 0.06)
+                p.circle(bx, by, br, fill="#E2A54A", outline="")
+                p.circle(bx + br * 0.2, by + br * 0.2, br * 0.45, fill="#C98A35", outline="")
+            top = CHEESE
         else:
-            for _ in range(min(quantity, 10)):
-                a, d = rng.uniform(0, 2 * math.pi), 0.68 * math.sqrt(rng.random())
-                _topping(p.sub(d * math.cos(a), d * math.sin(a), 0.09), kind)
+            placed = []
+            for _ in range(min(quantity, 12)):
+                for _try in range(40):
+                    a, d = lr.uniform(0, 2 * math.pi), 0.66 * math.sqrt(lr.random())
+                    px, py = d * math.cos(a), d * math.sin(a)
+                    if all(math.hypot(px - qx, py - qy) > 0.22 for qx, qy in placed):
+                        break
+                placed.append((px, py))
+                _topping(p.sub(px, py, TOPPING_SIZE[kind], lr.uniform(0, 2 * math.pi)), kind, top)
 
 
 # ---------------------------------------------------------------- the dragon's home
@@ -2763,19 +3085,92 @@ class Feast(Mission):
         self.c.bind("<Button-1>", self._click)
 
     def draw_background(self):
-        self.c.config(bg="#B8E994")
-        rng = random.Random(3)
-        for _ in range(40):
-            x, y = rng.randint(0, W), rng.randint(BANNER_H, H)
-            self.c.create_line(x - 5, y, x, y - 9, x + 5, y, fill="#78C850", width=2)
-        for _ in range(14):
-            x, y = rng.randint(0, W), rng.randint(BANNER_H, H)
-            color = rng.choice([WHITE, YELLOW, PINK])
-            for a in range(5):
-                ang = a * 2 * math.pi / 5
-                px, py = x + 5 * math.cos(ang), y + 5 * math.sin(ang)
-                self.c.create_oval(px - 3, py - 3, px + 3, py + 3, fill=color, outline="")
-            self.c.create_oval(x - 2, y - 2, x + 2, y + 2, fill=ORANGE, outline="")
+        """A sunny garden: sky, trees and a hedge behind a white fence, a striped lawn, a pond and flower beds.
+        Tagged "static" so the browser paints it once."""
+        c, rng, st = self.c, random.Random(3), ("static",)
+        c.config(bg="#7CC35A")
+        c.create_rectangle(0, 0, W, 120, fill="#BFE6FF", outline="", tags=st)
+        c.create_rectangle(0, 0, W, 40, fill="#A9DBFB", outline="", tags=st)
+        for cx, cy, s in ((90, 30, 1.0), (700, 22, 0.8), (380, 45, 0.6)):
+            for dx, dy, r in ((-26, 4, 16), (0, -4, 22), (26, 4, 16), (8, 8, 18)):
+                c.create_oval(cx + (dx - r) * s, cy + (dy - r) * s, cx + (dx + r) * s, cy + (dy + r) * s,
+                              fill=WHITE, outline="", tags=st)
+        for x in range(-30, W + 40, 46):  # far hedge and trees
+            r = rng.randint(30, 42)
+            y = 108 - rng.randint(0, 14)
+            c.create_oval(x - r, y - r, x + r, y + r, fill="#3E8E41", outline="", tags=st)
+            c.create_oval(x - r + 8, y - r + 6, x + r - 16, y + r - 22, fill="#4FA34F", outline="", tags=st)
+        for tx, ty, tr in ((40, 70, 52), (300, 62, 44), (560, 66, 48), (790, 60, 50)):
+            c.create_rectangle(tx - 7, ty + 10, tx + 7, ty + 70, fill="#7A5232", outline="", tags=st)
+            for dx, dy, r, color in ((-18, 6, tr * 0.7, "#2F7D32"), (20, 4, tr * 0.7, "#2F7D32"),
+                                     (0, -14, tr * 0.8, "#388E3C"), (-8, -22, tr * 0.5, "#4CAF50"),
+                                     (12, -6, tr * 0.4, "#5CB85C")):
+                c.create_oval(tx + dx - r, ty + dy - r, tx + dx + r, ty + dy + r, fill=color, outline="", tags=st)
+        c.create_rectangle(0, 128, W, H, fill="#7CC35A", outline="", tags=st)
+        y, band = 128, 18
+        stripe = False
+        while y < H:  # mowed stripes, wider toward the front
+            if stripe:
+                c.create_rectangle(0, y, W, y + band, fill="#88CC66", outline="", tags=st)
+            y, band, stripe = y + band, band + 7, not stripe
+        for x in range(4, W, 22):  # white picket fence
+            c.create_polygon(x, 112, x + 7, 104, x + 14, 112, x + 14, 146, x, 146, fill="#FDFDFD",
+                             outline="#C9CED3", tags=st)
+        for ry in (118, 136):
+            c.create_rectangle(0, ry, W, ry + 5, fill="#F1F3F5", outline="#C9CED3", tags=st)
+        c.create_rectangle(0, 146, W, 152, fill="#5E9E45", outline="", tags=st)
+        px, py = 690, 205  # pond with lily pads
+        c.create_oval(px - 88, py - 34, px + 88, py + 34, fill="#9C8F7A", outline="", tags=st)
+        c.create_oval(px - 80, py - 28, px + 80, py + 28, fill="#4FA3D9", outline="", tags=st)
+        c.create_oval(px - 70, py - 22, px + 40, py + 10, fill="#7CC4EE", outline="", tags=st)
+        for lx, ly in ((px - 40, py + 6), (px + 30, py - 8), (px + 52, py + 10)):
+            c.create_arc(lx - 14, ly - 8, lx + 14, ly + 8, start=30, extent=320, fill="#3E9B3A", outline="#2E7D32",
+                         tags=st)
+        c.create_oval(px + 24, py - 14, px + 36, py - 4, fill="#F8BBD0", outline="#E091AE", tags=st)
+        for sx, sy in ((px - 100, py + 10), (px - 92, py - 20), (px + 95, py - 8)):
+            c.create_oval(sx - 12, sy - 8, sx + 12, sy + 8, fill="#B0A99C", outline="#8E877A", tags=st)
+        stones = [(420, H - 12), (395, H - 52), (410, H - 92), (450, H - 128), (495, H - 158), (540, H - 190),
+                  (585, H - 222)]
+        for sx, sy in stones:  # stepping stones toward the pond
+            c.create_oval(sx - 24, sy - 10, sx + 24, sy + 12, fill="#8E877A", outline="", tags=st)
+            c.create_oval(sx - 24, sy - 13, sx + 24, sy + 9, fill="#C9C2B6", outline="", tags=st)
+            c.create_oval(sx - 14, sy - 10, sx + 4, sy - 3, fill="#DDD8CE", outline="", tags=st)
+        for _ in range(70):  # grass tufts
+            x, y = rng.randint(0, W), rng.randint(160, H)
+            shade = rng.choice(["#5FA544", "#6DB34F", "#9AD77A"])
+            c.create_line(x - 4, y, x - 2, y - 7, x, y, x + 2, y - 9, x + 4, y, fill=shade, width=2, tags=st)
+
+        def bed(x1, y1, x2, y2, n):
+            c.create_oval(x1, y1 + 4, x2, y2 + 4, fill="#4E3523", outline="", tags=st)
+            c.create_oval(x1, y1, x2, y2, fill="#6D4A30", outline="", tags=st)
+            for _ in range(n):
+                fx = rng.uniform(x1 + 14, x2 - 14)
+                fy = rng.uniform(y1 + 8, y2 - 6)
+                c.create_line(fx, fy, fx, fy - 18, fill="#3E8E41", width=2, tags=st)
+                c.create_polygon(fx, fy - 6, fx - 7, fy - 14, fx - 1, fy - 10, fill="#4CAF50", outline="", tags=st)
+                kind = rng.random()
+                if kind < 0.55:  # tulip
+                    color = rng.choice(["#E53935", "#FDD835", "#EC407A", "#FF7043", "#AB47BC"])
+                    c.create_polygon(fx - 6, fy - 30, fx - 3, fy - 25, fx, fy - 31, fx + 3, fy - 25, fx + 6, fy - 30,
+                                     fx + 6, fy - 20, fx, fy - 16, fx - 6, fy - 20, fill=color,
+                                     outline=darken(color, 0.25), smooth=True, tags=st)
+                else:  # daisy
+                    for k in range(6):
+                        a = k * math.pi / 3
+                        ex, ey = fx + 5 * math.cos(a), fy - 22 + 5 * math.sin(a)
+                        c.create_oval(ex - 4, ey - 4, ex + 4, ey + 4, fill=WHITE, outline="#E0E0E0", tags=st)
+                    c.create_oval(fx - 3, fy - 25, fx + 3, fy - 19, fill="#FBC02D", outline="", tags=st)
+
+        bed(-40, H - 70, 170, H + 30, 14)
+        bed(W - 150, H - 62, W + 40, H + 30, 11)
+        bed(-30, 150, 90, 200, 6)
+        for bx, by, color in ((250, 190, "#FFB74D"), (150, 330, "#BA68C8"), (610, 330, "#4FC3F7")):  # butterflies
+            for dx in (-1, 1):
+                c.create_oval(bx + dx * 2, by - 8, bx + dx * 13, by + 2, fill=color, outline=darken(color, 0.3),
+                              tags=st)
+                c.create_oval(bx + dx * 2, by, bx + dx * 9, by + 9, fill=lighten(color, 0.3),
+                              outline=darken(color, 0.3), tags=st)
+            c.create_line(bx, by - 7, bx, by + 7, fill=DARK, width=2, tags=st)
 
     def _draw_dragon(self):
         self.c.delete("dragon")
@@ -2912,19 +3307,34 @@ class Pizza(Mission):
         self.c.create_text(W - 85, 22, text="קופת הפיצה", font=font(14), fill=DARK)
         self.c.create_oval(W - 150, 38, W - 124, 64, fill=YELLOW, outline=ORANGE, width=3)
         self.cash_text = self.c.create_text(W - 70, 51, text="", font=font(24), fill=ORANGE)
-        self.purchase = self.c.create_text(555, BANNER_H + 22, text="", font=font(16), fill=DARK,
-                                           width=560, justify="center")
+        self.purchase = self.c.create_text(545, BANNER_H + 22, text="", font=font(16), fill=DARK,
+                                           width=520, justify="center")
         self._draw_pizza()
 
     def draw_background(self):
-        self.c.config(bg="#FCE4C4")
-        for x in range(0, W, 40):
-            for y in range(0, H - 150, 40):
-                self.c.create_rectangle(x + 2, y + 2, x + 38, y + 38, outline="#F5D3A8")
-        self.c.create_rectangle(0, H - 150, W, H, fill="#A0522D", outline="")
-        self.c.create_rectangle(0, H - 150, W, H - 138, fill="#8B4513", outline="")
-        self.c.create_oval(self.PIZZA_X - 135, self.PIZZA_Y - 125, self.PIZZA_X + 135, self.PIZZA_Y + 125,
-                           fill="#DEB887", outline="#8B5A2B", width=4)
+        """A pizzeria kitchen: white tiles, a wooden counter and a round wooden pizza board ("static")."""
+        c, st = self.c, ("static",)
+        c.config(bg="#F4EFE8")
+        for row, y in enumerate(range(0, H - 150, 26)):
+            for x in range(-30 * (row % 2), W, 60):
+                c.create_rectangle(x + 1, y + 1, x + 59, y + 25, fill="#FBF8F3", outline="#DED6CA", tags=st)
+        c.create_rectangle(0, H - 160, W, H - 150, fill="#7A4A25", outline="", tags=st)
+        c.create_rectangle(0, H - 150, W, H, fill="#B5793F", outline="", tags=st)
+        c.create_rectangle(0, H - 150, W, H - 140, fill="#D49A5C", outline="", tags=st)
+        for x in range(0, W, 70):
+            c.create_line(x, H - 140, x, H, fill="#9C6533", width=2, tags=st)
+        rng = random.Random(5)
+        for _ in range(24):
+            x, y = rng.randint(0, W), rng.randint(H - 135, H - 5)
+            c.create_line(x, y, x + rng.randint(20, 50), y + rng.randint(-2, 2), fill="#A56C37", tags=st)
+        bx, by, br = self.PIZZA_X, self.PIZZA_Y, 133
+        c.create_oval(bx - br + 8, by - br + 14, bx + br + 8, by + br + 14, fill="#B8A794", outline="", tags=st)
+        c.create_oval(bx - br, by - br, bx + br, by + br, fill="#C98E54", outline="#8B5A2B", width=3, tags=st)
+        c.create_oval(bx - br + 6, by - br + 6, bx + br - 6, by + br - 6, fill="#DDA868", outline="", tags=st)
+        for k in range(1, 5):
+            r = br - 6 - k * 24
+            c.create_arc(bx - r, by - r, bx + r, by + r, start=20 * k, extent=200, style="arc", outline="#CF985A",
+                         width=2, tags=st)
 
     def _update_cash(self):
         self.c.itemconfig(self.cash_text, text=str(self.kitchen.cash))

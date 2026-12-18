@@ -606,6 +606,7 @@ class Canvas(Misc):
     def __init__(self, master=None, cnf=None, **kw):
         self._items = {}  # id -> [type, coords, opts, tags, cached json]
         self._order = []
+        self._sent_static = None
         self._tag_bindings = {}
         self._current = None
         super().__init__(master, cnf, **kw)
@@ -830,7 +831,18 @@ class Canvas(Misc):
         return item[4]
 
     def _draw_json(self):
-        return "[" + ",".join(self._item_json(iid) for iid in self._order) + "]"
+        """(items json, static json or None if unchanged). The bottom items tagged "static" are a background
+        that the page caches as a picture."""
+        order = self._order
+        n = 0
+        while n < len(order) and "static" in self._items[order[n]][3]:
+            n += 1
+        static = "[" + ",".join(self._item_json(iid) for iid in order[:n]) + "]"
+        if static == self._sent_static:
+            static = None
+        else:
+            self._sent_static = static
+        return "[" + ",".join(self._item_json(iid) for iid in order[n:]) + "]", static
 
 
 def _dash(value):
@@ -1152,7 +1164,7 @@ def _flush():
             for wid in list(_dirty["canvases"]):
                 w = _widgets.get(wid)
                 if w is not None and w._alive:
-                    js.tkDraw(wid, w._draw_json())
+                    js.tkDraw(wid, *w._draw_json())
             _dirty["canvases"].clear()
     except Exception:
         _report()
