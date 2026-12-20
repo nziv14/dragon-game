@@ -2918,6 +2918,7 @@ class Mission:
         if first:
             self._show_how_to_play()
         self.q_start = time.time()
+        self.active = True
 
     def _show_how_to_play(self):
         """The rules on the game itself at the start (the side column is tiny on a phone)."""
@@ -2930,7 +2931,6 @@ class Mission:
         self.c.create_text(x, y + 12, text=self.hint, font=font(15, False), fill=DARK, width=520,
                            justify="center", tags="howto")
         self.app.later(6000, lambda: self.c.delete("howto"))
-        self.active = True
 
     def pick(self, value):
         if self.active:
