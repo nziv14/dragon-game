@@ -3524,7 +3524,7 @@ def label(parent, text, size=18, color=DARK, bg=None, bold=True, **kw):
 def how_to_buy(parent, text, width):
     """A short "how do I buy?" note for the shop and the market."""
     note = tk.Frame(parent, bg=BG)
-    note.pack(pady=(8, 0))
+    note.pack(pady=(4, 0))
     label(note, "איך קונים?", 13, BLUE).pack()
     label(note, text, 11, bold=False, wraplength=width, justify="center").pack()
 
@@ -4610,7 +4610,7 @@ class App(tk.Tk):
         if message:
             label(side, message, 13, GREEN if good else RED, wraplength=170, justify="center").pack(pady=4)
         else:
-            how_to_buy(side, "לוחצים על פריט ומאשרים ב\"כן\". את המטבעות מרוויחים במשחקים.", 170)
+            how_to_buy(side, "לוחצים על פריט ומאשרים ב\"כן\".", 170)
 
         tabs = tk.Frame(main, bg=BG)
         tabs.pack(pady=(0, 4))
