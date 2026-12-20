@@ -282,6 +282,9 @@ class Misc:
 
     pack_configure = pack
 
+    def pack_info(self):
+        return dict({"side": "top"}, **self._pack)
+
     def grid(self, cnf=None, **kw):
         if self._manager != "grid":
             self._forget()

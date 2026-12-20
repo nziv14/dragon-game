@@ -55,12 +55,26 @@ class RoundTests(unittest.TestCase):
         self.assertEqual(rnd.finish()["stars"], 0)
         self.assertFalse(logic.is_level_unlocked(self.profile, 1))
 
-    def test_review_uses_only_weak_facts(self):
+    def test_review_mixes_few_mistakes_with_other_exercises(self):
         self.assertFalse(logic.Round(self.profile, logic.MODE_REVIEW).has_questions())
         logic.get_fact(self.profile, "7x8")["wrong"] = 1
-        rnd = logic.Round(self.profile, logic.MODE_REVIEW, rng=self.rng)
-        for _ in range(5):
-            self.assertEqual(rnd.next_question().key, "7x8")
+        rnd = logic.Round(self.profile, logic.MODE_REVIEW, rng=self.rng, topic=logic.TOPIC_MUL)
+        keys = []
+        while not rnd.is_over():
+            keys.append(rnd.next_question().key)
+            rnd.answer(rnd.current.answer, 1)
+        self.assertEqual(keys[0], "7x8")
+        self.assertEqual(sum(k in ("7x8", "8x7") for k in keys), logic.REVIEW_REPEATS)
+        self.assertEqual(len(keys), logic.ROUND_SIZE)
+
+    def test_review_with_many_mistakes_asks_only_them(self):
+        weak = ["%dx%d" % (a, b) for a in (3, 4, 6) for b in (6, 7, 8)]
+        for key in weak:
+            logic.get_fact(self.profile, key)["wrong"] = 1
+        rnd = logic.Round(self.profile, logic.MODE_REVIEW, rng=self.rng, topic=logic.TOPIC_MUL)
+        for _ in range(logic.ROUND_SIZE):
+            self.assertIn(rnd.next_question().key, weak + [k[::-1] for k in weak])
+            rnd.answer(rnd.current.answer, 1)
 
     def test_weak_facts_are_weighted_higher_than_mastered(self):
         logic.get_fact(self.profile, "6x7").update(box=0, wrong=3)

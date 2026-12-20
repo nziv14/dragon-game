@@ -27,6 +27,7 @@ TIME_ATTACK_SECONDS = 60
 TIME_ATTACK_PENALTY = 3
 FAST_ANSWER_SECONDS = 8  # moving and aiming takes a few seconds
 RETRY_AFTER = 2
+REVIEW_REPEATS = 2  # how many times each mistake comes up in a review round
 
 MODE_LEVEL = "level"
 MODE_TIME = "time"
@@ -629,6 +630,12 @@ class Round:
             self.focus_tables = ALL_TABLES
             self.review_tables = []
         self._weak_keys = weak_facts(profile) if mode == MODE_REVIEW else None
+        self._review_slots = set()
+        self._reviewed = set()
+        if self._weak_keys:
+            # Each mistake comes up about twice, spread over the round; other exercises fill the gaps.
+            slots = min(ROUND_SIZE, REVIEW_REPEATS * len(self._weak_keys))
+            self._review_slots = {round(i * ROUND_SIZE / slots) for i in range(slots)}
 
     def ask(self, question):
         """Ask a specific question (games that plan their questions ahead, like the pizzeria)."""
@@ -646,7 +653,11 @@ class Round:
 
     def _candidates(self):
         if self.mode == MODE_REVIEW:
-            return [Question.from_key(key) for key in self._weak_keys]
+            if self.asked in self._review_slots:
+                weak = [k for k in self._weak_keys if k not in self._recent]
+                weak = [k for k in weak if k not in self._reviewed] or weak or self._weak_keys
+                return [Question.from_key(key) for key in weak]
+            return topic_candidates(self.topic, ALL_TABLES, self.rng)
         tables = self.focus_tables
         if self.review_tables and self.rng.random() < 0.3:
             tables = self.review_tables
@@ -671,6 +682,7 @@ class Round:
             question = self._pick()
         self.current = question
         self._recent = (self._recent + [question.key])[-2:]
+        self._reviewed.add(question.key)
         return question
 
     def answer(self, value, elapsed):
@@ -1340,8 +1352,17 @@ def draw_question(canvas, question, cx, cy, size, answer="?", color=DARK, tags=(
     big = tkfont.Font(family=FONT, size=size, weight="bold")
     small = tkfont.Font(family=FONT, size=max(8, round(size * 0.62)), weight="bold")
     gap = size * 0.35
-    pieces = []
+    # Digits and signs next to each other become one text, so a phone that draws the digits a bit
+    # wider than they were measured can't push them into each other.
+    tokens = []
     for token in _question_tokens(question, answer):
+        plain = isinstance(token, str) and not any("\u0590" <= ch <= "\u05FF" for ch in token)
+        if plain and tokens and tokens[-1][1]:
+            tokens[-1] = (tokens[-1][0] + " " + token, True)
+        else:
+            tokens.append((token, plain))
+    pieces = []
+    for token, _plain in tokens:
         if isinstance(token, tuple):
             top, bottom = str(token[1]), str(token[2])
             pieces.append((token, max(small.measure(top), small.measure(bottom)) + size * 0.3))
@@ -2825,6 +2846,9 @@ W, H = 820, 470
 PANEL_W = 130
 PAD = 6
 WINDOW_W, WINDOW_H = W + PANEL_W + 3 * PAD, H + 2 * PAD
+# A phone held upright: the column moves under the screen and its parts stand side by side.
+PORTRAIT_PANEL_H = 230
+PORTRAIT_W, PORTRAIT_H = W + 2 * PAD, H + 3 * PAD + PORTRAIT_PANEL_H
 FRAME_MS = 30
 BANNER_H = 80
 DRAGON_UNIT = 24
@@ -2886,11 +2910,26 @@ class Mission:
         draw_question(self.c, self.q, W / 2, BANNER_H / 2 + 2, 34, answer, color, ("banner", "qtext"))
 
     def set_question(self, question, choices):
+        first = not hasattr(self, "q")
         self.q = question
         self._draw_banner()
         self.spawn(choices)
         self.c.tag_raise("banner")
+        if first:
+            self._show_how_to_play()
         self.q_start = time.time()
+
+    def _show_how_to_play(self):
+        """The rules on the game itself at the start (the side column is tiny on a phone)."""
+        if not self.hint:
+            return
+        x, y = W / 2, H / 2 + 10
+        round_rect(self.c, x - 280, y - 48, x + 280, y + 48, 18, fill=WHITE, outline=PURPLE, width=3,
+                   tags="howto")
+        self.c.create_text(x, y - 24, text="איך משחקים?", font=font(16), fill=PURPLE, tags="howto")
+        self.c.create_text(x, y + 12, text=self.hint, font=font(15, False), fill=DARK, width=520,
+                           justify="center", tags="howto")
+        self.app.later(6000, lambda: self.c.delete("howto"))
         self.active = True
 
     def pick(self, value):
@@ -2899,6 +2938,7 @@ class Mission:
             self.on_pick(value)
 
     def show_result(self, result, picked):
+        self.c.delete("howto")
         self._draw_banner(result["correct_answer"], GREEN if result["correct"] else RED)
         self.reveal(result, picked)
 
@@ -3481,6 +3521,14 @@ def label(parent, text, size=18, color=DARK, bg=None, bold=True, **kw):
                     bg=bg or parent["bg"], **kw)
 
 
+def how_to_buy(parent, text, width):
+    """A short "how do I buy?" note for the shop and the market."""
+    note = tk.Frame(parent, bg=BG)
+    note.pack(pady=(8, 0))
+    label(note, "איך קונים?", 13, BLUE).pack()
+    label(note, text, 11, bold=False, wraplength=width, justify="center").pack()
+
+
 def round_rect(canvas, x1, y1, x2, y2, r, **kw):
     """A rectangle with round corners (each corner point is doubled so the sides stay straight)."""
     r = min(r, (x2 - x1) / 2, (y2 - y1) / 2)
@@ -3707,6 +3755,8 @@ class App(tk.Tk):
         self.sleeping = False
         self.walkers = {}  # tag -> Walker in the home (the dragon and the pets)
         self.screen = None
+        self.panel = None  # the column of the current screen
+        self.portrait = False
         self._jobs = set()
         self._bound = set()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -3751,6 +3801,7 @@ class App(tk.Tk):
         s = self.new_screen()
         side = tk.Frame(s, bg=BG)
         side.pack(side="right", fill="y", padx=(PAD, 0))
+        self._use_panel(side)
         ClickLabel(side, back_text, back or self.show_menu, color=GRAY, size=15, padx=14, pady=6).pack(
             side="bottom", pady=(4, 0))
         label(side, title, 22, color, wraplength=width, justify="center").pack(pady=(2, 0))
@@ -3759,6 +3810,38 @@ class App(tk.Tk):
         body = tk.Frame(s, bg=BG)
         body.pack(side="left", fill="both", expand=True)
         return side, body
+
+    def _use_panel(self, side):
+        self.panel = side
+        if self.portrait:
+            self.later(0, self._arrange_panel)  # once the screen has filled the column
+
+    def set_portrait(self, portrait):
+        """Called by the web page when the phone is turned."""
+        if bool(portrait) == self.portrait:
+            return
+        self.portrait = bool(portrait)
+        self.geometry("%dx%d" % ((PORTRAIT_W, PORTRAIT_H) if self.portrait else (WINDOW_W, WINDOW_H)))
+        self._arrange_panel()
+
+    def _arrange_panel(self):
+        side = self.panel
+        if side is None or not side.winfo_exists():
+            return
+        if self.portrait:
+            side.config(height=PORTRAIT_PANEL_H)
+            side.pack_propagate(False)
+            side.pack_configure(side="bottom", fill="x", padx=0, pady=(PAD, 0))
+        else:
+            side.pack_propagate(True)
+            side.pack_configure(side="right", fill="y", padx=(PAD, 0), pady=0)
+        for child in side.pack_slaves():
+            if not hasattr(child, "column_side"):
+                child.column_side = child.pack_info().get("side", "top")
+            if self.portrait:
+                child.pack_configure(side="left" if child.column_side == "bottom" else "right", padx=5)
+            else:
+                child.pack_configure(side=child.column_side, padx=0)
 
     def save(self):
         self.storage.save(self.data)
@@ -3889,6 +3972,7 @@ class App(tk.Tk):
         ensure_challenges(p)
         info = tk.Frame(s, bg=BG)
         info.pack(side="right", fill="y", padx=(PAD, 0))
+        self._use_panel(info)
         pictures = tk.Frame(info, bg=BG)
         pictures.pack()
         canvas = dragon_canvas(pictures, p, 160)
@@ -3902,18 +3986,20 @@ class App(tk.Tk):
             pet.bind("<Button-1>", lambda _e: self.show_market("pet"))
             pet.pack(side="right")
             self._bob(pet, -1)
-        label(info, "שלום, %s!" % p["name"], 22, PURPLE).pack()
-        label(info, "הדרקון שלך: " + rank, 15, GREEN).pack()
+        about = tk.Frame(info, bg=BG)
+        about.pack()
+        label(about, "שלום, %s!" % p["name"], 22, PURPLE).pack()
+        label(about, "הדרקון שלך: " + rank, 15, GREEN).pack()
         if high is not None:
-            bar = tk.Canvas(info, width=230, height=18, bg=BG, highlightthickness=0)
+            bar = tk.Canvas(about, width=230, height=18, bg=BG, highlightthickness=0)
             bar.pack(pady=3)
             round_rect(bar, 0, 0, 230, 18, 9, fill=LIGHT_GRAY, outline="")
             fill = max(18, 230 * (p["total_score"] - low) / (high - low))
             round_rect(bar, 230 - fill, 0, 230, 18, 9, fill=YELLOW, outline="")
-            label(info, "עוד %d נקודות והדרקון יגדל!" % (high - p["total_score"]), 12, bold=False).pack()
+            label(about, "עוד %d נקודות והדרקון יגדל!" % (high - p["total_score"]), 12, bold=False).pack()
         else:
-            label(info, "הדרקון הגיע לדרגה הכי גבוהה!", 12).pack()
-        vitals_panel(info, p, bar_width=110, size=12).pack(pady=(6, 0))
+            label(about, "הדרקון הגיע לדרגה הכי גבוהה!", 12).pack()
+        vitals_panel(about, p, bar_width=110, size=12).pack(pady=(6, 0))
 
         body = tk.Frame(s, bg=BG)
         body.pack(side="left", fill="both", expand=True)
@@ -4086,6 +4172,7 @@ class App(tk.Tk):
 
         top = tk.Frame(s, bg=BG)
         top.pack(side="right", fill="y", padx=(PAD, 0))
+        self._use_panel(top)
         ClickLabel(top, "יציאה", self.quit_round, color=GRAY, size=14).pack(side="bottom", pady=(4, 0))
         self.score_lbl = label(top, "0", 26, PURPLE)
         self.score_lbl.pack()
@@ -4094,8 +4181,10 @@ class App(tk.Tk):
         self.streak_lbl.pack(pady=2)
         label(top, title, 16, PURPLE, wraplength=PANEL_W).pack(pady=2)
         self.progress_cols, self.dot_pitch = 4, 32
-        rows = -(-rnd.size // self.progress_cols)
-        height = 40 if rnd.mode == MODE_TIME else (self.dot_pitch - 8) * rows + 8
+        if rnd.size is None:  # against the clock: a time bar instead of dots
+            height = 40
+        else:
+            height = (self.dot_pitch - 8) * -(-rnd.size // self.progress_cols) + 8
         self.progress = tk.Canvas(top, width=PANEL_W, height=height, bg=BG, highlightthickness=0)
         self.progress.pack(pady=2)
         label(top, cls.hint, 12, bold=False, wraplength=PANEL_W).pack(pady=4)
@@ -4281,25 +4370,29 @@ class App(tk.Tk):
         if preview_id:
             look[ITEM_BY_ID[preview_id]["category"]] = preview_id
         dragon_canvas(side, p, 170, stage=stage, look=look, bg=WHITE).pack(pady=(4, 0))
-        label(side, "%d מטבעות" % p["coins"], 18, ORANGE).pack(pady=2)
+        about = tk.Frame(side, bg=BG)
+        about.pack()
+        label(about, "%d מטבעות" % p["coins"], 18, ORANGE).pack(pady=2)
         if rank_stage(p) == 0:
-            label(side, "הביצה תבקע כשתגיעו ל-200 נקודות", 12, GRAY, bold=False, wraplength=190).pack()
+            label(about, "הביצה תבקע כשתגיעו ל-200 נקודות", 12, GRAY, bold=False, wraplength=190).pack()
+        if not preview_id:
+            how_to_buy(about, "לוחצים על פריט כדי למדוד אותו על הדרקון, ואז על \"לקנות\" ומאשרים.", 190)
         if preview_id:
             item = ITEM_BY_ID[preview_id]
-            label(side, "מודדים: " + item["title"], 14, wraplength=190).pack()
+            label(about, "מודדים: " + item["title"], 14, wraplength=190).pack()
             status = buy_status(p, preview_id)
             if status == "ok":
-                ClickLabel(side, "לקנות ב-%d" % item["price"],
+                ClickLabel(about, "לקנות ב-%d" % item["price"],
                            lambda: self.ask_to_buy(item["title"], item["price"],
                                                    lambda c: draw_dragon(c, stage, 65, 65, look, 130 / 200),
                                                    lambda: self.buy_item(preview_id, category)),
                            color=GREEN, size=16, pady=6).pack(pady=2)
             elif status == "poor":
-                label(side, "חסרים עוד %d מטבעות" % (item["price"] - p["coins"]), 14, RED).pack()
-                label(side, "משחקים עוד סיבוב ואוספים!", 12, bold=False).pack()
+                label(about, "חסרים עוד %d מטבעות" % (item["price"] - p["coins"]), 14, RED).pack()
+                label(about, "משחקים עוד סיבוב ואוספים!", 12, bold=False).pack()
             elif status == "locked":
-                label(side, "נפתח כשהדרקון יגיע לדרגה:", 13, RED).pack()
-                label(side, RANKS[item["min_stage"]][1], 15, RED).pack()
+                label(about, "נפתח כשהדרקון יגיע לדרגה:", 13, RED).pack()
+                label(about, RANKS[item["min_stage"]][1], 15, RED).pack()
 
         tabs = tk.Frame(main, bg=BG)
         tabs.pack(pady=(0, 6))
@@ -4516,6 +4609,8 @@ class App(tk.Tk):
         vitals_panel(side, p, bar_width=70, size=11).pack()
         if message:
             label(side, message, 13, GREEN if good else RED, wraplength=170, justify="center").pack(pady=4)
+        else:
+            how_to_buy(side, "לוחצים על פריט ומאשרים ב\"כן\". את המטבעות מרוויחים במשחקים.", 170)
 
         tabs = tk.Frame(main, bg=BG)
         tabs.pack(pady=(0, 4))

@@ -13,6 +13,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>דרקון הכפל</title>
 <style>
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #FFF6E0; touch-action: none;
                -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
                -webkit-tap-highlight-color: transparent; font-family: Arial, sans-serif; }
@@ -28,8 +29,6 @@
   #loading .dragon { font-size: 90px; animation: bob 1s ease-in-out infinite alternate; }
   #loading .sub { color: #636e72; font-size: 17px; font-weight: normal; max-width: 90vw; }
   @keyframes bob { from { transform: translateY(-8px); } to { transform: translateY(8px); } }
-  #rotate { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px; background: #6C5CE7; color: #fff;
-            font: bold 16px Arial, sans-serif; text-align: center; display: none; z-index: 5; }
   #fullscreen { position: fixed; top: 6px; left: 6px; z-index: 5; width: 38px; height: 38px; border-radius: 10px;
                 border: none; background: rgba(108, 92, 231, .75); color: #fff; font-size: 22px; display: none; }
 </style>
@@ -41,7 +40,6 @@
   <div class="sub" id="substatus">בפעם הראשונה זה לוקח כמה שניות</div>
 </div>
 <div id="tkroot"></div>
-<div id="rotate">כדאי לסובב את הטלפון לרוחב כדי שהמשחק יהיה גדול יותר 🔄</div>
 <button id="fullscreen" title="מסך מלא">⛶</button>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.29.5/full/pyodide.js"></script>
@@ -151,6 +149,16 @@ function placeLabel(el) {
   let x = a.includes("w") ? ix : a.includes("e") ? W - ix - v.w : (W - v.w) / 2;
   let y = a.startsWith("n") ? iy : a.startsWith("s") ? H - iy - v.h : (H - v.h) / 2;
   Object.assign(block.style, { left: Math.floor(x) + "px", top: Math.floor(y) + "px", width: v.w + "px" });
+  // A phone may draw the text wider than it was measured; squeeze such a line instead of letting it overflow.
+  for (const line of block.children) {
+    line.style.transform = "";
+    const wide = line.scrollWidth;
+    if (wide > v.w + 1) {
+      const align = getComputedStyle(line).textAlign;
+      line.style.transformOrigin = align === "left" ? "0 50%" : align === "right" ? "100% 50%" : "50% 50%";
+      line.style.transform = `scaleX(${v.w / wide})`;
+    }
+  }
 }
 
 // ---------------------------------------------------------------- canvas painting (Tk canvas items)
@@ -400,9 +408,14 @@ function fitRoot() {
                                 left: reserve + Math.max(0, (vw - reserve - rootW * fit) / 2) + "px",
                                 top: Math.max(0, (vh - rootH * fit) / 2) + "px" });
   for (const cv of canvases.values()) renderCanvas(cv);
+  // A phone held upright gets a taller layout (the game's column moves under the screen).
   const portrait = vh > vw && matchMedia("(pointer: coarse)").matches;
-  document.getElementById("rotate").style.display = portrait ? "block" : "none";
+  if (window.dragonPortrait && portrait !== isPortrait) {
+    isPortrait = portrait;
+    window.dragonPortrait(portrait);
+  }
 }
+let isPortrait = false;
 window.addEventListener("resize", fitRoot);
 window.addEventListener("orientationchange", () => setTimeout(fitRoot, 300));
 
@@ -467,6 +480,12 @@ game.Storage.save = _save_in_browser
 app = game.App()
 app.mainloop()
 js.window.dragonSave = tkweb.create_proxy(lambda: app.save())
+
+def _set_portrait(portrait):
+    app.set_portrait(portrait)
+    tkweb._flush()
+
+js.window.dragonPortrait = tkweb.create_proxy(_set_portrait)
 `);
     document.getElementById("loading").style.display = "none";
     rootEl.style.display = "block";
