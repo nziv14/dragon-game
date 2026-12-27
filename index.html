@@ -271,9 +271,46 @@ function renderCanvas(cv) {
   paintItems(ctx, cv.items);
 }
 
+// Pictures (image items) load in the background; every canvas is painted again when one arrives.
+const pictures = new Map();
+function picture(src) {
+  let img = pictures.get(src);
+  if (!img) {
+    img = new Image();
+    img.onload = () => canvases.forEach(cv => { cv.staticImg = null; renderCanvas(cv); });
+    img.src = src;
+    pictures.set(src, img);
+  }
+  return img.complete && img.naturalWidth ? img : null;
+}
+
+function paintImage(ctx, it) {
+  const w = +it.w, h = +it.h, a = !it.anchor || it.anchor === "center" ? "" : it.anchor;
+  const x = a.includes("w") ? it.c[0] : a.includes("e") ? it.c[0] - w : it.c[0] - w / 2;
+  const y = a.startsWith("n") ? it.c[1] : a.startsWith("s") ? it.c[1] - h : it.c[1] - h / 2;
+  it._box = [x, y, w, h];
+  const img = picture(it.src);
+  if (!img) return;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  if (it.flip) {
+    ctx.save();
+    ctx.translate(x + w, y);
+    ctx.scale(-1, 1);
+    ctx.drawImage(img, 0, 0, w, h);
+    ctx.restore();
+  } else {
+    ctx.drawImage(img, x, y, w, h);
+  }
+}
+
 function paintItems(ctx, items) {
   for (const [, it] of items) {
     ctx.setLineDash(it.dash || []);
+    if (it.t === "image") {
+      paintImage(ctx, it);
+      continue;
+    }
     if (it.t === "text") {
       const L = textLayout(ctx, it);
       it._box = [L.x, L.y, L.w, L.h];
@@ -318,7 +355,7 @@ function paintItems(ctx, items) {
 function hitItem(cv, x, y) {
   for (let i = cv.items.length - 1; i >= 0; i--) {
     const [id, it] = cv.items[i];
-    if (it.t === "text") {
+    if (it.t === "text" || it.t === "image") {
       const b = it._box;
       if (b && x >= b[0] - 1 && x <= b[0] + b[2] + 1 && y >= b[1] - 1 && y <= b[1] + b[3] + 1) return id;
       continue;
@@ -444,7 +481,7 @@ async function main() {
     const pyodide = await loadPyodide();
     window.pyodide = pyodide;
     setStatus("עוד רגע...");
-    const files = ["tkweb.py", "dragon_game.py"];
+    const files = ["tkweb.py", "sprite_sizes.py", "dragon_game.py"];
     const texts = await Promise.all(files.map(f => fetch(f, { cache: "no-cache" }).then(r => {
       if (!r.ok) throw new Error(f + ": " + r.status);
       return r.text();

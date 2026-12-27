@@ -16,6 +16,7 @@ from pyodide.ffi import create_proxy
 
 SCALING = 1.3339  # Tk pixels per point on the Mac the game was laid out on
 DEFAULT_BG = "#ececec"
+BROWSER = True  # lets the game know that the page draws pictures (and scales them smoothly) itself
 FONT_FALLBACK = '"Arial Hebrew", "Noto Sans Hebrew", sans-serif'
 
 _widgets = {}
@@ -599,7 +600,21 @@ ITEM_DEFAULTS = {
     "oval": {"fill": "", "outline": "#000000", "width": 1.0},
     "arc": {"fill": "", "outline": "#000000", "width": 1.0, "start": 0.0, "extent": 90.0, "style": "pieslice"},
     "text": {"fill": "#000000", "anchor": "center", "font": ("Arial", 13), "text": "", "justify": "left"},
+    "image": {"anchor": "center"},
 }
+
+
+class PhotoImage:
+    """A picture file that the page draws at width x height (mirrored if flip), scaling it smoothly."""
+
+    def __init__(self, name=None, cnf=None, master=None, file=None, width=0, height=0, flip=False, **kw):
+        self.file, self._w, self._h, self.flip = file, int(width), int(height), bool(flip)
+
+    def width(self):
+        return self._w
+
+    def height(self):
+        return self._h
 
 
 class Canvas(Misc):
@@ -657,6 +672,9 @@ class Canvas(Misc):
 
     def create_text(self, *args, **kw):
         return self._create("text", args, kw)
+
+    def create_image(self, *args, **kw):
+        return self._create("image", args, kw)
 
     def _find(self, tag_or_id):
         if isinstance(tag_or_id, int) or (isinstance(tag_or_id, str) and tag_or_id.isdigit()):
@@ -801,7 +819,12 @@ class Canvas(Misc):
         xs, ys = [], []
         for tag in tags:
             for iid in self._find(tag):
-                coords = self._items[iid][1]
+                kind, coords, opts = self._items[iid][:3]
+                if kind == "image":
+                    x, y = _image_corner(coords, opts)
+                    xs += [x, x + opts["image"].width()]
+                    ys += [y, y + opts["image"].height()]
+                    continue
                 xs += coords[0::2]
                 ys += coords[1::2]
         if not xs:
@@ -824,6 +847,8 @@ class Canvas(Misc):
                     data["px"] = parts[1]
                 elif key == "dash":
                     data["dash"] = _dash(value)
+                elif key == "image":
+                    data.update(src=value.file, w=value.width(), h=value.height(), flip=value.flip)
                 elif key in ("smooth",):
                     data["smooth"] = value not in (0, False, "0", "false", "", None)
                 elif value is None:
@@ -846,6 +871,17 @@ class Canvas(Misc):
         else:
             self._sent_static = static
         return "[" + ",".join(self._item_json(iid) for iid in order[n:]) + "]", static
+
+
+def _image_corner(coords, opts):
+    """Top left corner of an image item placed at coords with its anchor."""
+    anchor = opts.get("anchor", "center")
+    anchor = "" if anchor == "center" else anchor
+    image = opts["image"]
+    w, h = image.width(), image.height()
+    x = coords[0] if "w" in anchor else coords[0] - w if "e" in anchor else coords[0] - w / 2
+    y = coords[1] if anchor.startswith("n") else coords[1] - h if anchor.startswith("s") else coords[1] - h / 2
+    return x, y
 
 
 def _dash(value):

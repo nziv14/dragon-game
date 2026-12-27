@@ -14,6 +14,8 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import messagebox
 
+from sprite_sizes import SIZES as SPRITE_SIZES
+
 
 # ======================================================================
 # GAME LOGIC (no UI)
@@ -1465,63 +1467,135 @@ def dragon_unit(stage):
     return 22 + 4 * stage
 
 
+HAT_WIDTH = {"party": 0.8, "cap": 1.3, "wizard": 1.45, "top": 1.2, "crown": 1.15, "chef": 1.1}  # x the head
+
+
+def draw_accessory(canvas, name, x, y, width, flip=False, anchor="center", tags=()):
+    """A painted shop item (sprites/<name>.png) `width` pixels wide, keeping its shape."""
+    w, h = SPRITE_SIZES[name]
+    draw_sprite(canvas, name + ".png", x, y, width, width * h / w, flip, anchor, tags)
+
+
 def _draw_hat(p, kind):
     """Hat whose base center is p's origin; p's unit is the head size."""
-    w = p.w(0.8)
-    if kind == "party":
-        p.poly([-0.38, 0.1, 0.38, 0.1, 0, -0.85], fill=PINK, outline=DARK, width=w)
-        for y in (-0.15, -0.45):
-            p.circle(0, y, 0.06, fill=YELLOW, outline="")
-        p.circle(0, -0.85, 0.12, fill=YELLOW, outline=DARK)
-    elif kind == "cap":
-        p.arc(-0.5, -0.4, 0.5, 0.4, 0, 180, style="chord", fill=BLUE, outline=DARK, width=w)
-        p.oval(0.2, -0.08, 0.85, 0.1, fill=BLUE, outline=DARK, width=w)
-    elif kind == "wizard":
-        p.poly([-0.45, 0.05, 0.45, 0.05, 0.15, -1.05], fill=PURPLE, outline=DARK, width=w)
-        p.oval(-0.65, -0.05, 0.65, 0.15, fill=PURPLE, outline=DARK, width=w)
-        p.star(0, -0.4, 0.15, YELLOW)
-    elif kind == "top":
-        p.rect(-0.32, -0.75, 0.32, 0.05, fill=DARK, outline=DARK)
-        p.rect(-0.32, -0.2, 0.32, -0.06, fill=RED, outline="")
-        p.rect(-0.55, 0, 0.55, 0.12, fill=DARK, outline=DARK)
-    elif kind == "chef":
-        p.rect(-0.38, -0.45, 0.38, 0.1, fill=WHITE, outline=DARK, width=w)
-        for x, y, r in ((-0.3, -0.6, 0.3), (0.3, -0.6, 0.3), (0, -0.78, 0.36)):
-            p.circle(x, y, r, fill=WHITE, outline=DARK, width=w)
-        p.rect(-0.36, -0.5, 0.36, -0.3, fill=WHITE, outline="")
-    elif kind == "crown":
-        cw, ch = 0.45, 0.55
-        p.poly([-cw, 0.1, -cw, -ch, -cw / 2, -ch / 2, 0, -ch * 1.2, cw / 2, -ch / 2, cw, -ch, cw, 0.1],
-               fill=YELLOW, outline=DARK, width=w)
-
-
-BODY_SPOTS = [(-0.72, -0.25), (-0.45, -0.5), (-0.82, 0.2), (-0.5, 0.0), (-0.6, 0.48), (-0.25, 0.6)]
-BODY_OVAL = (-1.0, -0.7, 0.9, 0.95)  # the round plush body
-
-
-def _body_top(x):
-    """y of the top edge of the body oval at x."""
-    x1, y1, x2, y2 = BODY_OVAL
-    cx, cy, rx, ry = (x1 + x2) / 2, (y1 + y2) / 2, (x2 - x1) / 2, (y2 - y1) / 2
-    return cy - ry * math.sqrt(max(0.0, 1 - ((x - cx) / rx) ** 2))
-
-
-def _draw_pattern(p, kind, body):
-    shade = lighten(body, 0.5)
-    if kind == "stripes":
-        for x in (-0.8, -0.55, -0.3):
-            top = _body_top(x)
-            p.line([x, top + 0.08, x - 0.08, top + 0.45], fill=shade, width=p.w(1.4), capstyle="round")
+    if kind not in HAT_WIDTH:  # "none"
         return
-    for x, y in BODY_SPOTS:
+    draw_accessory(p.c, "hat_" + kind, *p.pt(0, 0.12), HAT_WIDTH[kind] * p.u, p.facing < 0, "s", p.tags)
+
+
+# The painted dragon: one picture per growth stage in every shop color, made by tools/make_sprites.py
+# from the artwork in art/. Positions are in the picture's pixels: where hats, eyes, neck items,
+# pattern spots and the mouth go, with the size of the hat and of the neck items (the cape: top center, width). "eyes" is the corner of the eye patch that paints the iris color.
+SPRITE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprites")
+SPRITE_STAGES = ("baby", "young", "adult")
+SPRITE_ART = {
+    "baby": {"size": (389, 480), "eyes": (202, 139, 159, 101), "hat": (205, 72, 130),
+             "eye": ((215, 190, 46), (340, 182, 26)), "mouth": (335, 258), "neck": (268, 305, 110), "cape": (165, 225, 230),
+             "spots": ((110, 345), (150, 385), (195, 350), (130, 430), (75, 395))},
+    "young": {"size": (404, 480), "eyes": (285, 105, 97, 58), "hat": (322, 68, 80),
+              "eye": ((300, 135, 30), (372, 130, 16)), "mouth": (372, 188), "neck": (325, 228, 80), "cape": (240, 200, 250),
+              "spots": ((230, 360), (190, 395), (255, 410), (205, 305), (160, 345))},
+    "adult": {"size": (480, 480), "eyes": (289, 79, 50, 32), "hat": (302, 54, 72),
+              "eye": ((300, 90, 18), (334, 88, 10)), "mouth": (345, 125), "neck": (312, 158, 72), "cape": (250, 145, 240),
+              "spots": ((230, 360), (200, 400), (265, 395), (250, 305), (180, 340))},
+}
+SPRITE_MIPS = (1, 2, 4)  # every picture is also saved at half and quarter size ("-2", "-4"), for sharp shrinking
+# The box the dragon fills, in dragon units: width, height, how far its center is toward where it looks, feet.
+DRAGON_BOX_W, DRAGON_BOX_H, DRAGON_BOX_X, DRAGON_FEET = 3.85, 3.3, 0.23, 1.6
+
+_photos = {}
+_masters = {}
+
+
+def _sprite_master(name, mip):
+    key = (name, mip)
+    if key not in _masters:
+        base, ext = os.path.splitext(name)
+        _masters[key] = tk.PhotoImage(file=os.path.join(SPRITE_DIR, base + ("-%d" % mip if mip > 1 else "") + ext))
+    return _masters[key]
+
+
+def _make_photo(name, width, height, flip):
+    if getattr(tk, "BROWSER", False):  # the web page scales pictures smoothly by itself
+        return tk.PhotoImage(file="sprites/" + name, width=width, height=height, flip=flip)
+    try:
+        from PIL import Image, ImageTk
+        im = Image.open(os.path.join(SPRITE_DIR, name)).convert("RGBA").resize((width, height), Image.LANCZOS)
+        if flip:
+            im = im.transpose(Image.FLIP_LEFT_RIGHT)
+        return ImageTk.PhotoImage(im)
+    except Exception:
+        pass
+    # Plain Tk can't read JPEG (backgrounds have a PNG copy) and only skips pixels when it shrinks,
+    # so start from the smallest saved size that is still big enough.
+    base, ext = os.path.splitext(name)
+    if ext == ".jpg":
+        name = base + ".png"
+    full = _sprite_master(name, 1)
+    saved = [m for m in SPRITE_MIPS if m == 1 or os.path.exists(os.path.join(SPRITE_DIR, "%s-%d.png" % (base, m)))]
+    mip = max([m for m in saved if full.height() / m >= height] or [1])
+    src = _sprite_master(name, mip)
+    ratio = height / src.height()
+    zoom, sub = min(((z, s) for z in range(1, 5) for s in range(1, 9)), key=lambda zs: abs(zs[0] / zs[1] - ratio))
+    if zoom > 1:
+        src = src.zoom(zoom)
+    photo = tk.PhotoImage()
+    photo.tk.call(photo, "copy", src, "-subsample", -sub if flip else sub, sub)
+    return photo
+
+
+def sprite_photo(name, width, height, flip=False):
+    """A picture from sprites/ at about width x height pixels, mirrored if flip. Kept so Tk keeps showing it."""
+    width, height = max(1, round(width)), max(1, round(height))
+    key = (name, width, height, flip)
+    photo = _photos.pop(key, None)
+    if photo is None:
+        photo = _make_photo(name, width, height, flip)
+        if len(_photos) > 400:
+            del _photos[next(iter(_photos))]
+    _photos[key] = photo
+    return photo
+
+
+def draw_sprite(canvas, name, x, y, width, height, flip=False, anchor="center", tags=()):
+    """Show a picture from sprites/ at about width x height (in the canvas's own units) at (x, y).
+    Returns how much it was really scaled compared to width (pictures snap to whole pixels)."""
+    zoom = getattr(canvas, "zoom", 1.0)  # a ZoomCanvas shrinks positions, so the picture is made shrunk too
+    photo = sprite_photo(name, width * zoom, height * zoom, flip)
+    canvas.create_image(x, y, image=photo, anchor=anchor, tags=tags)
+    return photo.width() / zoom / max(width, 1e-9)
+
+
+def sprite_stage(stage):
+    """Which picture shows a dragon of this rank stage (1 and up)."""
+    return SPRITE_STAGES[0 if stage <= 1 else 1 if stage <= 3 else 2]
+
+
+def _sprite_frame(stage, cx, cy, scale, facing):
+    """(picture name, its info, pixels per picture pixel, bottom center x, y) of a dragon drawn by draw_dragon."""
+    name = sprite_stage(stage)
+    art = SPRITE_ART[name]
+    aw, ah = art["size"]
+    u = dragon_unit(stage) * scale
+    k = min(DRAGON_BOX_W / aw, DRAGON_BOX_H / ah) * u
+    return name, art, k, cx + facing * DRAGON_BOX_X * u, cy + DRAGON_FEET * u
+
+
+def _draw_pattern(p, kind, body, spots, size):
+    shade = lighten(body, 0.45)
+    for x, y in spots:
         if kind == "spots":
-            p.circle(x, y, 0.11, fill=shade, outline="")
+            p.circle(x, y, 0.11 * size, fill=shade, outline="")
+        elif kind == "stripes":
+            p.line([x - 0.1 * size, y - 0.12 * size, x + 0.1 * size, y + 0.12 * size], fill=shade,
+                   width=max(2, round(0.07 * size * p.u)), capstyle="round")
         elif kind == "stars":
-            p.star(x, y, 0.12, YELLOW)
+            p.star(x, y, 0.12 * size, YELLOW)
         elif kind == "hearts":
-            p.heart(x, y, 0.11, RED if body == "#FD79A8" else "#FF6B9D")
+            p.heart(x, y, 0.11 * size, RED if body == "#FD79A8" else "#FF6B9D")
         elif kind == "scales":
-            p.arc(x - 0.1, y - 0.1, x + 0.1, y + 0.1, 180, 180, style="arc", outline=shade, width=p.w(0.6))
+            p.arc(x - 0.1 * size, y - 0.1 * size, x + 0.1 * size, y + 0.1 * size, 180, 180, style="arc",
+                  outline=shade, width=max(1, round(0.04 * size * p.u)))
 
 
 def _draw_egg(p, body, hat):
@@ -1533,14 +1607,14 @@ def _draw_egg(p, body, hat):
 
 
 def draw_dragon(canvas, stage, cx, cy, look=None, scale=1.0, facing=1, tags=(), hat=None):
-    """The one dragon renderer used everywhere.
+    """The one dragon renderer used everywhere: the painted dragon of its stage, in its shop color,
+    with its eye color, pattern, hat, glasses and neck item on top.
 
-    (cx, cy) is the center of the drawing. The dragon grows with its rank stage (0 = egg)
-    and wears every item in `look`. facing=1 looks right, -1 looks left.
-    `hat` temporarily replaces the hat from the look (e.g. "chef" in the pizzeria).
+    (cx, cy) is the center of the drawing. The dragon grows with its rank stage (0 = egg).
+    facing=1 looks right, -1 looks left. `hat` temporarily replaces the hat from the look (e.g. "chef").
     """
     look = look or default_look()
-    body, belly, wing = ITEM_BY_ID[look["color"]]["value"]
+    body = ITEM_BY_ID[look["color"]]["value"][0]
     kind = {cat: ITEM_BY_ID[look[cat]]["value"] for cat in ("pattern", "hat", "face", "neck")}
     if hat:
         kind["hat"] = hat
@@ -1549,726 +1623,74 @@ def draw_dragon(canvas, stage, cx, cy, look=None, scale=1.0, facing=1, tags=(), 
         _draw_egg(Pen(canvas, cx, cy, 50 * scale, facing, tags), body, kind["hat"])
         return
 
-    u = dragon_unit(stage) * scale
-    p = Pen(canvas, cx + 0.15 * u * facing, cy + 0.515 * u, u, facing, tags)
-    lw, thin = p.w(1), p.w(0.6)
-    line = darken(body, 0.45)  # soft colored outlines, like the seams of a plush toy
-    shade = darken(body, 0.15)
-    out = dict(outline=line, width=lw)
+    name, art, k, fx, fy = _sprite_frame(stage, cx, cy, scale, facing)
+    aw, ah = art["size"]
+    # Pen in picture pixels around the bottom center (mirrored with the picture).
+    p = Pen(canvas, fx, fy, k, facing, tags)
 
-    if kind["neck"] == "cape":
-        p.poly([0.15, -0.55, 0.65, -0.45, -0.2, 0.7, -1.45, 0.85, -1.15, 0.0, -0.4, -0.55],
-               fill=RED, outline=darken(RED, 0.4), width=thin, smooth=True)
-    # Curly tail with a heart-shaped tip.
-    p.line([-0.8, 0.55, -1.35, 0.6, -1.7, 0.3, -1.55, -0.05], fill=line, width=p.w(4.6), smooth=True,
-           capstyle="round")
-    p.line([-0.8, 0.55, -1.35, 0.6, -1.7, 0.3, -1.55, -0.05], fill=body, width=p.w(3.4), smooth=True,
-           capstyle="round")
-    p.heart(-1.58, -0.2, 0.26, line)
-    p.heart(-1.58, -0.2, 0.2, wing)
-    # Wing grows with the stage.
-    f = 0.5 if stage == 1 else 0.7 + 0.1 * stage
-    sx, sy = -0.45, -0.4
+    def at(x, y):
+        return x - aw / 2, y - ah
 
-    def wp(*coords):
-        pts = []
-        for k in range(0, len(coords), 2):
-            pts += [sx + (coords[k] - sx) * f, sy + (coords[k + 1] - sy) * f]
-        return pts
+    hx, hy, size = art["hat"]
+    nx, ny, neck = art["neck"]
+    nx, ny = at(nx, ny)
+    flip = facing < 0
 
-    p.poly(wp(-0.3, -0.45, -0.55, -1.4, -0.95, -1.15, -1.3, -1.25, -1.4, -0.85, -1.7, -0.8, -0.8, -0.2),
-           fill=wing, outline=darken(wing, 0.4), width=thin, smooth=True)
-    p.line(wp(-0.45, -0.5, -0.95, -1.1), fill=darken(wing, 0.25), width=thin, capstyle="round")
-    p.line(wp(-0.45, -0.5, -1.35, -0.85), fill=darken(wing, 0.25), width=thin, capstyle="round")
-    # Soft round bumps along the back.
-    for x in (-0.85, -0.55):
-        p.circle(x, _body_top(x) + 0.02, 0.14, fill=wing, outline=darken(wing, 0.4), width=thin)
-    # Far foot, body, belly with stitches, near foot and a little arm.
-    p.oval(-0.9, 0.72, -0.2, 1.08, fill=shade, **out)
-    p.oval(*BODY_OVAL, fill=body, **out)
-    _draw_pattern(p, kind["pattern"], body)
-    p.oval(-0.38, -0.32, 0.78, 0.9, fill=belly, outline=darken(belly, 0.2), width=thin)
-    for y in (0.05, 0.35, 0.62):
-        half = 0.5 * math.sqrt(max(0.0, 1 - ((y - 0.29) / 0.62) ** 2))
-        p.arc(0.2 - half, y - 0.12, 0.2 + half, y + 0.12, 200, 140, style="arc", outline=darken(belly, 0.18),
-              width=thin)
-    p.oval(-0.05, 0.72, 0.75, 1.08, fill=body, **out)
-    for x in (0.18, 0.35, 0.52):
-        p.line([x, 0.98, x, 1.05], fill=line, width=thin)
-    p.oval(0.45, -0.12, 0.9, 0.42, fill=body, **out)
+    def wear(item, x, y, width, anchor="center"):
+        draw_accessory(canvas, item, *p.pt(x, y), width * k, flip, anchor, tags)
 
+    if kind["neck"] == "cape":  # behind the dragon, hanging from its shoulders
+        cx, cy, cw = art["cape"]
+        wear("neck_cape", *at(cx, cy), cw, "n")
+    color = look["color"].split("_", 1)[1]
+    k *= draw_sprite(canvas, "dragon_%s_%s.png" % (name, color), fx, fy, aw * k, ah * k, flip, "s", tags)
+    p = Pen(canvas, fx, fy, k, facing, tags)  # the size it really got
+    ex, ey, ew, eh = art["eyes"]
+    draw_sprite(canvas, "eyes_%s_%s.png" % (name, look["eyes"].split("_", 1)[1]),
+                *p.pt(*at(ex + ew / 2, ey + eh / 2)), ew * k, eh * k, flip, "center", tags)
+    _draw_pattern(p, kind["pattern"], body, [at(x, y) for x, y in art["spots"]], size)
+
+    if kind["face"] != "none":  # glasses or a mask over both eyes
+        ((ax, ay), ar), ((bx, by), br) = [(at(x, y), r) for x, y, r in art["eye"]]
+        wear("face_" + kind["face"], (ax + bx) / 2 + 0.2 * (br - ar), (ay + by) / 2, bx - ax + 2.5 * (ar + br))
     if kind["neck"] == "bow":
-        p.poly([0.55, -0.42, 0.3, -0.6, 0.3, -0.22], fill=RED, outline=DARK, width=thin)
-        p.poly([0.55, -0.42, 0.8, -0.6, 0.8, -0.22], fill=RED, outline=DARK, width=thin)
-        p.circle(0.55, -0.42, 0.08, fill=RED, outline=DARK, width=thin)
+        wear("neck_bow", nx, ny, 0.8 * neck)
     elif kind["neck"] == "scarf":
-        p.line([-0.15, -0.5, 0.5, -0.35, 1.05, -0.55], fill=BLUE, width=p.w(3), smooth=True, capstyle="round")
-        p.poly([0.0, -0.5, 0.18, -0.48, 0.1, 0.05, -0.08, 0.02], fill=BLUE, outline="")
+        wear("neck_scarf", nx, ny - 0.3 * neck, 1.05 * neck, "n")
     elif kind["neck"] == "medal":
-        p.line([0.15, -0.5, 0.5, -0.05, 0.85, -0.5], fill=RED, width=p.w(0.9))
-        p.circle(0.5, 0.02, 0.15, fill=YELLOW, outline=DARK, width=thin)
-        p.star(0.5, 0.02, 0.09, ORANGE)
-
-    # The big round head: little horns and ear fins behind it, a round snout, cheeks and big shiny eyes.
-    for hx, tip in ((0.3, -2.15), (0.95, -2.2)):
-        p.poly([hx - 0.17, -1.7, hx - 0.17, -1.7, hx + 0.02, tip, hx + 0.19, -1.72, hx + 0.19, -1.72],
-               fill=YELLOW, outline=darken(YELLOW, 0.4), width=thin, smooth=True)
-    p.poly([0.0, -1.35, -0.42, -1.55, -0.2, -1.05], fill=wing, outline=darken(wing, 0.4), width=thin, smooth=True)
-    p.oval(-0.12, -1.88, 1.6, -0.42, fill=body, **out)
-    p.oval(0.95, -1.12, 2.0, -0.48, fill=belly, **out)
-    p.circle(1.72, -0.92, 0.05, fill=line, outline="")
-    p.circle(1.88, -0.88, 0.04, fill=line, outline="")
-    p.arc(1.25, -0.95, 1.85, -0.6, 200, 120, style="arc", outline=line, width=lw)
-    p.circle(0.55, -0.82, 0.14, fill="#FF9EB5", outline="")
-    if kind["face"] == "mask":
-        p.oval(0.35, -1.62, 1.5, -1.08, fill=RED, outline=DARK, width=thin)
-    iris = ITEM_BY_ID[look["eyes"]]["value"]
-    for ex, er in ((0.68, 0.2), (1.18, 0.25)):
-        p.circle(ex, -1.33, er, fill=WHITE, outline=line, width=thin)
-        p.circle(ex + 0.04, -1.3, er * 0.72, fill=iris, outline="")
-        p.circle(ex + 0.05, -1.29, er * 0.42, fill=DARK, outline="")
-        p.circle(ex - 0.03, -1.4, er * 0.24, fill=WHITE, outline="")
-        p.circle(ex + 0.12, -1.22, er * 0.1, fill=WHITE, outline="")
-    if kind["face"] in ("glasses", "sun"):
-        lens = DARK if kind["face"] == "sun" else ""
-        p.circle(0.68, -1.33, 0.26, outline=DARK, width=lw, fill=lens)
-        p.circle(1.18, -1.33, 0.31, outline=DARK, width=lw, fill=lens)
-        p.line([0.94, -1.36, 0.87, -1.36], fill=DARK, width=lw)
+        wear("neck_medal", nx, ny - 0.25 * neck, 0.7 * neck, "n")
 
     hat = kind["hat"] if kind["hat"] != "none" else "crown" if stage >= 5 else None
     if hat:
-        _draw_hat(p.sub(0.75, -1.8, 0.6), hat)
+        _draw_hat(p.sub(*at(hx, hy), size), hat)
 
 
 def dragon_mouth(stage, cx, cy, scale=1.0, facing=1):
     """Canvas position of the mouth of a dragon drawn by draw_dragon with the same arguments."""
-    u = dragon_unit(stage) * scale
-    return cx + facing * 2.1 * u, cy - 0.25 * u
+    if stage == 0:
+        return cx, cy
+    _name, art, k, fx, fy = _sprite_frame(stage, cx, cy, scale, facing)
+    (aw, ah), (mx, my) = art["size"], art["mouth"]
+    return fx + facing * (mx - aw / 2) * k, fy + (my - ah) * k
 
 
-# ---------------------------------------------------------------- foods & chickens
+# ---------------------------------------------------------------- foods, drinks, chickens & pizza
+# Painted pictures from sprites/ (see tools/make_sprites.py). Items are saved as squares with a small margin.
 
-def _shade(p, x, y, rx, ry, color, edge=None, lw=0.5, shine=True):
-    """A round fruit body: darker on the lower right, a soft highlight and a shiny spot on the upper left."""
-    p.oval(x - rx, y - ry, x + rx, y + ry, fill=darken(color, 0.22), outline=edge or darken(color, 0.45),
-           width=p.w(lw))
-    p.oval(x - rx * 0.95, y - ry * 0.95, x + rx * 0.78, y + ry * 0.8, fill=color, outline="")
-    p.oval(x - rx * 0.7, y - ry * 0.72, x - rx * 0.05, y - ry * 0.15, fill=lighten(color, 0.18), outline="")
-    if shine:
-        p.oval(x - rx * 0.55, y - ry * 0.6, x - rx * 0.28, y - ry * 0.38, fill=lighten(color, 0.7), outline="")
-
-
-def _scaled(coords, factor, dx=0.0, dy=0.0):
-    """coords shrunk around their center and moved by (dx, dy)."""
-    xs, ys = coords[0::2], coords[1::2]
-    cx, cy = sum(xs) / len(xs), sum(ys) / len(ys)
-    out = []
-    for x, y in zip(xs, ys):
-        out += [cx + (x - cx) * factor + dx, cy + (y - cy) * factor + dy]
-    return out
-
-
-def _shade_poly(p, coords, color, lw=0.5, smooth=True):
-    """Like _shade, for a polygon outline."""
-    p.poly(coords, fill=darken(color, 0.22), outline=darken(color, 0.45), width=p.w(lw), smooth=smooth)
-    p.poly(_scaled(coords, 0.86, -0.06, -0.06), fill=color, outline="", smooth=smooth)
-
-
-def _leaf(p, x1, y1, x2, y2, color="#4E9F3D", width=0.32):
-    """A pointed leaf from (x1, y1) to (x2, y2) with a vein."""
-    dx, dy = x2 - x1, y2 - y1
-    nx, ny = -dy * width, dx * width
-    mx, my = (x1 + x2) / 2, (y1 + y2) / 2
-    p.poly([x1, y1, mx + nx, my + ny, x2, y2, mx - nx, my - ny], fill=color, outline=darken(color, 0.3),
-           width=p.w(0.3), smooth=True)
-    p.poly([x1, y1, mx + nx * 0.8, my + ny * 0.8, x2, y2, mx, my], fill=lighten(color, 0.15), outline="",
-           smooth=True)
-    p.line([x1, y1, mx + nx * 0.1, my + ny * 0.1, x2, y2], fill=darken(color, 0.35), width=p.w(0.3), smooth=True)
-
-
-def _stem(p, coords, color="#7A5230", width=1.0):
-    p.line(coords, fill=color, width=p.w(width), capstyle="round", smooth=True)
-
-
-def _food_apple(p):
-    body = [0, -0.58, 0.38, -0.8, 0.82, -0.58, 0.95, 0.0, 0.72, 0.68, 0.32, 0.93, 0, 0.82, -0.32, 0.93,
-            -0.72, 0.68, -0.95, 0.0, -0.82, -0.58, -0.38, -0.8]
-    _shade_poly(p, body, "#D7262B")
-    p.poly([-0.75, -0.35, -0.45, -0.65, -0.2, -0.5, -0.45, 0.1, -0.78, 0.15], fill="#E5533A", outline="",
-           smooth=True)
-    for x in (-0.35, 0.1, 0.45):
-        p.line([x, -0.45, x + 0.05, 0.1, x - 0.02, 0.6], fill="#C01F25", width=p.w(0.4), smooth=True)
-    p.oval(-0.62, -0.5, -0.35, -0.22, fill="#F6A08A", outline="")
-    p.oval(-0.55, -0.45, -0.42, -0.32, fill=WHITE, outline="")
-    p.oval(-0.12, -0.66, 0.12, -0.52, fill="#8E1B1E", outline="")
-    _stem(p, [0, -0.6, 0.04, -0.85, 0.14, -1.02], width=1.3)
-    _leaf(p, 0.12, -0.82, 0.68, -1.0)
-
-
-def _food_cake(p):
-    """A slice of a layer cake with pink icing and a strawberry."""
-    lw = p.w(0.4)
-    p.poly([-0.95, 0.85, 0.6, 0.85, 0.6, -0.15, -0.95, -0.15], fill="#F2CF8E", outline="#B9894B", width=lw)
-    for y in (0.15, 0.5):
-        p.rect(-0.95, y, 0.6, y + 0.12, fill="#FFF3E0", outline="")
-        p.rect(-0.95, y + 0.12, 0.6, y + 0.17, fill="#E57373", outline="")
-    for x, y in ((-0.7, 0.0), (-0.2, 0.34), (0.3, 0.05), (-0.5, 0.7), (0.15, 0.68)):
-        p.oval(x - 0.04, y - 0.025, x + 0.04, y + 0.025, fill="#D9AD66", outline="")
-    p.poly([0.6, 0.85, 0.95, 0.55, 0.95, -0.42, 0.6, -0.15], fill="#E6BE7C", outline="#B9894B", width=lw)
-    p.poly([-0.95, -0.15, 0.6, -0.15, 0.95, -0.42, -0.6, -0.42], fill="#F8BBD0", outline="#D9839E", width=lw)
-    p.poly([-0.95, -0.17, 0.6, -0.17, 0.6, -0.02, 0.4, 0.06, 0.15, -0.03, -0.15, 0.1, -0.45, -0.02, -0.7, 0.06,
-            -0.95, -0.03], fill="#F48FB1", outline="", smooth=True)
-    p.oval(-0.55, -0.4, 0.05, -0.2, fill="#FFE4EC", outline="")
-    for x in (-0.55, -0.1, 0.35):
-        p.oval(x - 0.15, -0.48, x + 0.15, -0.28, fill=WHITE, outline="#F3D4DE", width=lw)
-    _food_strawberry(p.sub(0.0, -0.66, 0.32))
-
-
-def _food_watermelon(p):
-    p.arc(-1.0, -0.85, 1.0, 1.15, 180, 180, style="chord", fill="#2E7D32", outline="#1B5E20", width=p.w(0.5))
-    for i in range(5):
-        a = math.pi * (0.15 + 0.175 * i)
-        p.line([0.92 * math.cos(a), 0.15 + 0.92 * math.sin(a), 0.99 * math.cos(a), 0.15 + 0.99 * math.sin(a)],
-               fill="#1B5E20", width=p.w(1.4))
-    p.arc(-0.9, -0.75, 0.9, 1.05, 180, 180, style="chord", fill="#C5E1A5", outline="")
-    p.arc(-0.84, -0.69, 0.84, 0.99, 180, 180, style="chord", fill="#EF3E55", outline="")
-    p.arc(-0.6, -0.45, 0.6, 0.75, 200, 140, style="chord", fill="#F7697B", outline="")
-    for x, y in ((-0.5, 0.35), (-0.2, 0.55), (0.15, 0.6), (0.45, 0.38), (-0.25, 0.3), (0.15, 0.32), (0.0, 0.45)):
-        p.poly([x, y - 0.09, x + 0.045, y + 0.03, x, y + 0.08, x - 0.045, y + 0.03], fill="#2B1D16",
-               outline="", smooth=True)
-    p.line([-0.75, 0.2, 0.75, 0.2], fill="#F7697B", width=p.w(0.4))
-
-
-def _food_donut(p):
-    """A pink glazed donut seen from a little above, with sprinkles."""
-    p.oval(-0.95, -0.55, 0.95, 0.75, fill="#B97A3C", outline="#8A5426", width=p.w(0.5))
-    p.oval(-0.93, -0.65, 0.93, 0.6, fill="#D9A15F", outline="")
-    glaze = []
-    for i in range(14):
-        a = i * 2 * math.pi / 14
-        r = 0.84 if i % 2 else 0.74
-        glaze += [r * math.cos(a), -0.03 + 0.62 * r / 0.84 * math.sin(a)]
-    p.poly(glaze, fill="#F06292", outline="#C2185B", width=p.w(0.3), smooth=True)
-    p.oval(-0.6, -0.45, 0.2, -0.15, fill="#F8A5C2", outline="")
-    p.oval(-0.3, -0.2, 0.3, 0.15, fill="#8A5426", outline="")
-    p.oval(-0.3, -0.12, 0.3, 0.18, fill="#B97A3C", outline="")
-    rng = random.Random(7)
-    for color in ("#FFF176", "#81D4FA", WHITE, "#AED581", "#CE93D8", "#FFB74D") * 3:
-        for _ in range(20):
-            a, d = rng.uniform(0, 2 * math.pi), rng.uniform(0.42, 0.72)
-            x, y = d * math.cos(a), -0.03 + 0.62 * d / 0.84 * math.sin(a)
-            if not (abs(x) < 0.45 and abs(y) < 0.28):
-                break
-        t = rng.uniform(0, math.pi)
-        p.line([x - 0.07 * math.cos(t), y - 0.07 * math.sin(t), x + 0.07 * math.cos(t), y + 0.07 * math.sin(t)],
-               fill=color, width=p.w(0.7), capstyle="round")
-
-
-def _food_cupcake(p):
-    lw = p.w(0.4)
-    p.poly([-0.62, 0.15, 0.62, 0.15, 0.45, 0.95, -0.45, 0.95], fill="#EF9A9A", outline="#C26565", width=lw)
-    for i in range(7):
-        x = -0.6 + i * 0.2
-        p.line([x, 0.15, x * 0.75, 0.95], fill="#D97878", width=lw)
-    p.poly([0.2, 0.15, 0.62, 0.15, 0.45, 0.95, 0.15, 0.95], fill="#D98282", outline="")
-    p.oval(-0.66, -0.05, 0.66, 0.3, fill="#A86A3A", outline="#7A4A25", width=lw)
-    for x1, y1, x2, y2 in ((-0.72, -0.25, 0.72, 0.2), (-0.58, -0.55, 0.58, -0.12), (-0.4, -0.8, 0.4, -0.42)):
-        p.oval(x1, y1, x2, y2, fill="#F8BBD0", outline="#E091AE", width=lw)
-        p.arc(x1 + 0.08, y1 + 0.04, x2 - 0.2, y2 - 0.08, 100, 80, style="arc", outline=WHITE, width=p.w(0.6))
-    p.poly([-0.12, -0.75, 0, -0.98, 0.12, -0.75], fill="#F8BBD0", outline="#E091AE", width=lw, smooth=True)
-    _shade(p, 0.18, -0.85, 0.16, 0.16, "#C62828", lw=0.3)
-    _stem(p, [0.2, -0.98, 0.28, -1.12, 0.4, -1.18], color="#5D8A3A", width=0.5)
-
-
-def _food_strawberry(p):
-    body = [-0.8, -0.45, -0.35, -0.6, 0, -0.52, 0.35, -0.6, 0.8, -0.45, 0.75, 0.1, 0.45, 0.6, 0, 0.98,
-            -0.45, 0.6, -0.75, 0.1]
-    _shade_poly(p, body, "#D7263D")
-    p.oval(-0.6, -0.4, -0.3, 0.05, fill="#EE5266", outline="")
-    for x, y in ((-0.5, -0.2), (-0.15, -0.25), (0.2, -0.25), (0.5, -0.15), (-0.35, 0.15), (0.0, 0.1),
-                 (0.35, 0.15), (-0.15, 0.45), (0.18, 0.45), (0.0, 0.72), (-0.55, 0.05), (0.55, 0.12)):
-        p.oval(x - 0.06, y - 0.07, x + 0.06, y + 0.07, fill="#A8172B", outline="")
-        p.oval(x - 0.03, y - 0.05, x + 0.03, y + 0.03, fill="#F7D774", outline="")
-    for x, y in ((-0.72, -0.35), (-0.42, -0.72), (0.42, -0.72), (0.72, -0.35), (0.05, -0.22)):
-        _leaf(p, 0, -0.55, x, y, "#3C9A3C", 0.26)
-    _stem(p, [0, -0.6, 0.05, -0.88], color="#4C7A2E", width=0.9)
-
-
-def _food_icecream(p):
-    lw = p.w(0.4)
-    p.poly([-0.55, -0.05, 0.55, -0.05, 0.02, 1.05, -0.02, 1.05], fill="#D9A35B", outline="#A8732E", width=lw)
-    for i in range(1, 5):
-        t = i / 5
-        p.line([-0.55 + 0.53 * t, -0.05 + 1.1 * t, -0.55 + 1.1 * t, -0.05], fill="#B8833F", width=lw)
-        p.line([0.55 - 0.53 * t, -0.05 + 1.1 * t, 0.55 - 1.1 * t, -0.05], fill="#B8833F", width=lw)
-    for cy, color in ((-0.25, "#F8BBD0"), (-0.72, "#FFF3D6")):
-        p.oval(-0.55, cy - 0.45, 0.55, cy + 0.35, fill=color, outline=darken(color, 0.25), width=lw)
-        p.poly([-0.6, cy + 0.05, -0.4, cy + 0.32, -0.25, cy + 0.15, -0.05, cy + 0.38, 0.15, cy + 0.15, 0.35,
-                cy + 0.3, 0.6, cy + 0.05, 0, cy - 0.1], fill=color, outline="", smooth=True)
-        p.oval(-0.38, cy - 0.35, -0.05, cy - 0.12, fill=lighten(color, 0.6), outline="")
-    for x, y in ((-0.2, -0.75), (0.15, -0.6), (0.25, -0.85), (-0.3, -0.55)):
-        p.oval(x - 0.06, y - 0.03, x + 0.06, y + 0.03, fill="#5D3A1A", outline="")
-    _shade(p, 0.05, -1.12, 0.15, 0.15, "#C62828", lw=0.3)
-    _stem(p, [0.08, -1.25, 0.2, -1.4], color="#5D8A3A", width=0.5)
-
-
-def _food_pizza(p):
-    """A slice of pepperoni pizza."""
-    p.poly([-0.85, -0.55, 0.85, -0.55, 0.05, 1.0, -0.05, 1.0], fill="#F4C95D", outline="#C99A3A", width=p.w(0.4))
-    p.poly([-0.78, -0.5, 0.78, -0.5, 0.55, -0.1, 0.3, 0.05, 0.25, 0.4, 0.05, 0.85, -0.2, 0.35, -0.45, 0.15,
-            -0.6, -0.15], fill="#FBE3A0", outline="", smooth=True)
-    for x, y in ((0.35, -0.2), (-0.2, 0.0), (0.0, 0.5)):
-        p.oval(x - 0.1, y - 0.06, x + 0.1, y + 0.06, fill="#E2A54A", outline="")
-    for x, y in ((-0.38, -0.3), (0.3, -0.32), (0.02, 0.15), (-0.05, -0.38)):
-        p.circle(x, y, 0.17, fill="#B83227", outline="#8E2219", width=p.w(0.3))
-        for dx, dy in ((-0.06, -0.04), (0.05, 0.05), (0.06, -0.06)):
-            p.circle(x + dx, y + dy, 0.025, fill="#7E1B14", outline="")
-    _leaf(p, -0.2, 0.3, 0.05, 0.42, "#2F8A3A", 0.35)
-    p.poly([-0.95, -0.5, -0.8, -0.82, 0, -0.92, 0.8, -0.82, 0.95, -0.5, 0, -0.55], fill="#C98642", outline="#8E5A28",
-           width=p.w(0.4), smooth=True)
-    p.line([-0.7, -0.72, 0, -0.8, 0.7, -0.72], fill="#E0A869", width=p.w(0.8), smooth=True, capstyle="round")
-
-
-def _food_banana(p):
-    lw = p.w(0.5)
-    outer = [-0.95, -0.55, -0.7, 0.2, -0.1, 0.62, 0.55, 0.48, 0.95, -0.15, 0.7, -0.05, 0.25, 0.15, -0.25, 0.1,
-             -0.65, -0.25, -0.8, -0.6]
-    p.poly(outer, fill="#E0B22A", outline="#9C7A17", width=lw, smooth=True)
-    p.poly([-0.88, -0.5, -0.68, 0.05, -0.12, 0.38, 0.5, 0.25, 0.85, -0.12, 0.7, -0.05, 0.25, 0.15, -0.25, 0.1,
-            -0.65, -0.25, -0.8, -0.58], fill="#F7D33C", outline="", smooth=True)
-    p.line([-0.78, -0.4, -0.55, 0.0, -0.1, 0.25, 0.4, 0.18], fill="#FBE77E", width=p.w(1), smooth=True)
-    p.line([-0.75, -0.3, -0.35, 0.3, 0.2, 0.45, 0.7, 0.15], fill="#C99A1E", width=lw, smooth=True)
-    for x, y in ((-0.4, 0.1), (0.1, 0.4), (0.35, 0.3), (-0.6, -0.15)):
-        p.oval(x - 0.04, y - 0.025, x + 0.04, y + 0.025, fill="#8A6A1A", outline="")
-    p.line([0.85, -0.1, 0.98, -0.45], fill="#6D5A2B", width=p.w(1.4), capstyle="round")
-    p.circle(-0.9, -0.6, 0.08, fill="#4E3B1F", outline="")
-
-
-def _food_cherries(p):
-    _stem(p, [-0.4, 0.15, -0.25, -0.4, 0.1, -0.85], color="#6B8E23", width=0.7)
-    _stem(p, [0.42, 0.2, 0.35, -0.35, 0.1, -0.85], color="#6B8E23", width=0.7)
-    _leaf(p, 0.1, -0.85, 0.7, -0.75, "#4E9F3D")
-    for x, y in ((-0.42, 0.45), (0.42, 0.5)):
-        p.poly([x, y - 0.3, x + 0.25, y - 0.38, x + 0.38, y, x + 0.2, y + 0.36, x - 0.2, y + 0.36, x - 0.38, y,
-                x - 0.25, y - 0.38], fill="#7A0F1C", outline="#4A0810", width=p.w(0.4), smooth=True)
-        p.poly([x, y - 0.26, x + 0.18, y - 0.33, x + 0.3, y - 0.05, x + 0.1, y + 0.25, x - 0.22, y + 0.25,
-                x - 0.33, y - 0.03, x - 0.22, y - 0.33], fill="#B3192C", outline="", smooth=True)
-        p.oval(x - 0.22, y - 0.22, x - 0.06, y - 0.06, fill="#F28B95", outline="")
-
-
-def _food_orange(p):
-    _shade(p, 0, 0.08, 0.86, 0.84, "#F7931E")
-    rng = random.Random(4)
-    for _ in range(14):
-        a, d = rng.uniform(0, 2 * math.pi), 0.65 * math.sqrt(rng.random())
-        x, y = d * math.cos(a), 0.08 + d * math.sin(a)
-        p.circle(x, y, 0.03, fill="#D97706", outline="")
-    p.circle(0.05, -0.72, 0.07, fill="#7A8F2E", outline="")
-    _leaf(p, 0.05, -0.74, 0.62, -0.98, "#3F8F3A")
-
-
-def _food_pear(p):
-    body = [0, -0.78, 0.28, -0.55, 0.4, -0.15, 0.78, 0.35, 0.55, 0.9, -0.55, 0.9, -0.78, 0.35, -0.4, -0.15,
-            -0.28, -0.55]
-    _shade_poly(p, body, "#B9D25B")
-    p.poly([-0.65, 0.35, -0.4, 0.05, -0.1, 0.35, -0.3, 0.75, -0.6, 0.72], fill="#D7C75A", outline="",
-           smooth=True)
-    rng = random.Random(5)
-    for _ in range(10):
-        x, y = rng.uniform(-0.45, 0.45), rng.uniform(-0.2, 0.75)
-        p.circle(x, y, 0.025, fill="#8A9A3A", outline="")
-    p.oval(-0.5, -0.05, -0.28, 0.25, fill="#E4F0A5", outline="")
-    _stem(p, [0, -0.72, 0.05, -0.92, 0.12, -1.05], width=1.1)
-    _leaf(p, 0.08, -0.9, 0.55, -1.0, "#4E9F3D")
-
-
-def _food_grapes(p):
-    for x, y in ((-0.45, -0.4), (0, -0.45), (0.45, -0.4), (-0.6, 0.0), (-0.2, -0.05), (0.2, -0.05), (0.6, 0.0),
-                 (-0.38, 0.38), (0.0, 0.35), (0.38, 0.38), (-0.18, 0.72), (0.18, 0.72), (0.0, 1.0)):
-        p.circle(x, y, 0.27, fill="#3E1F4D", outline="#2A1235", width=p.w(0.3))
-        p.circle(x - 0.03, y - 0.03, 0.23, fill="#6C3483", outline="")
-        p.circle(x - 0.06, y - 0.06, 0.14, fill="#7E4795", outline="")
-        p.circle(x - 0.1, y - 0.11, 0.05, fill="#D7BDE2", outline="")
-    _stem(p, [0, -0.65, 0.05, -0.85, 0.15, -1.02], color="#6B5B2E", width=1.1)
-    _leaf(p, 0.1, -0.9, 0.75, -0.75, "#4E9F3D", 0.4)
-
-
-def _food_carrot(p):
-    for ex in (-0.5, 0.0, 0.5):  # feathery leaves
-        _stem(p, [0, -0.55, ex * 0.5, -0.95, ex, -1.25], color="#4C9A2A", width=0.6)
-        for t in (0.35, 0.65, 0.95):
-            x, y = ex * t * t, -0.55 - 0.7 * t
-            _leaf(p, x, y, x - 0.28, y - 0.12, "#5DAE3A", 0.3)
-            _leaf(p, x, y, x + 0.28, y - 0.12, "#5DAE3A", 0.3)
-    body = [-0.38, -0.55, 0.38, -0.55, 0.3, -0.05, 0.12, 0.65, 0.02, 1.02, -0.06, 0.65, -0.3, -0.05]
-    p.poly(body, fill="#D9661A", outline="#A9480E", width=p.w(0.5), smooth=True)
-    p.poly([-0.36, -0.52, 0.12, -0.52, 0.05, 0.2, -0.04, 0.9, -0.1, 0.5, -0.28, -0.05], fill="#F28A2E",
-           outline="", smooth=True)
-    p.line([-0.25, -0.4, -0.12, 0.3], fill="#F7B27A", width=p.w(0.8), smooth=True)
-    for y, w in ((-0.3, 0.28), (0.0, 0.22), (0.3, 0.16), (0.55, 0.1)):
-        p.line([-w, y, -w * 0.3, y + 0.04], fill="#B5530F", width=p.w(0.4))
-        p.line([w * 0.9, y + 0.08, w * 0.3, y + 0.1], fill="#B5530F", width=p.w(0.4))
-
-
-def _food_cucumber(p):
-    body = [-0.95, 0.65, -0.85, 0.45, 0.6, -0.85, 0.85, -0.95, 0.95, -0.7, -0.55, 0.92, -0.78, 0.92]
-    p.poly(body, fill="#1F5E2A", outline="#123D1A", width=p.w(0.5), smooth=True)
-    p.poly([-0.9, 0.6, -0.8, 0.42, 0.65, -0.86, 0.82, -0.9, 0.7, -0.68, -0.72, 0.72], fill="#2E7D32",
-           outline="", smooth=True)
-    p.line([-0.72, 0.5, 0.7, -0.76], fill="#5E9E4A", width=p.w(1.3), capstyle="round")
-    p.line([-0.62, 0.72, 0.8, -0.58], fill="#3F8A3F", width=p.w(0.6), capstyle="round")
-    rng = random.Random(6)
-    for _ in range(9):
-        t = rng.uniform(-0.6, 0.6)
-        x, y = t + rng.uniform(-0.1, 0.1), -t * 1.05 + rng.uniform(-0.08, 0.12)
-        p.circle(x, y, 0.035, fill="#B9D7A0", outline="")
-    p.circle(0.86, -0.82, 0.07, fill="#7B6A3A", outline="")
-
-
-def _food_tomato(p):
-    _shade(p, 0, 0.12, 0.9, 0.76, "#E0352B")
-    p.line([-0.35, -0.45, -0.5, 0.1, -0.35, 0.6], fill="#C92A22", width=p.w(0.4), smooth=True)
-    p.line([0.35, -0.45, 0.5, 0.1, 0.35, 0.6], fill="#C92A22", width=p.w(0.4), smooth=True)
-    for x, y in ((-0.6, -0.45), (-0.32, -0.78), (0.32, -0.78), (0.6, -0.45), (0.05, -0.25)):
-        _leaf(p, 0, -0.58, x, y, "#3C8D2F", 0.22)
-    _stem(p, [0, -0.58, 0.04, -0.82], color="#3C8D2F", width=1.1)
-
-
-def _food_pepper(p):
-    """A red bell pepper with three lobes."""
-    body = [-0.72, -0.42, -0.35, -0.62, 0.35, -0.62, 0.72, -0.42, 0.8, 0.25, 0.62, 0.85, 0.3, 0.95, 0, 0.82,
-            -0.3, 0.95, -0.62, 0.85, -0.8, 0.25]
-    _shade_poly(p, body, "#D7261E")
-    p.line([-0.25, -0.5, -0.3, 0.3, -0.18, 0.88], fill="#A81812", width=p.w(0.6), smooth=True)
-    p.line([0.25, -0.5, 0.3, 0.3, 0.18, 0.88], fill="#A81812", width=p.w(0.6), smooth=True)
-    p.line([-0.55, -0.3, -0.6, 0.3], fill="#F2695F", width=p.w(1.2), capstyle="round")
-    p.line([-0.48, -0.32, -0.5, 0.15], fill="#FBC4BE", width=p.w(0.5), capstyle="round")
-    p.oval(-0.38, -0.72, 0.38, -0.5, fill="#3D7A2A", outline="#2A5A1C", width=p.w(0.4))
-    _stem(p, [0, -0.66, 0.02, -0.85, 0.14, -0.98], color="#4C8A2E", width=1.6)
-
-
-def _food_corn(p):
-    p.oval(-0.42, -0.95, 0.42, 0.88, fill="#E3A81E", outline="#B5800F", width=p.w(0.4))
-    for row in range(9):
-        y = -0.78 + row * 0.19
-        half = 0.38 * math.sqrt(max(0.0, 1 - (y / 0.92) ** 2))
-        n = 4
-        for i in range(n):
-            x = -half + (i + 0.5) * 2 * half / n
-            w, h = half / n * 0.95, 0.09
-            p.oval(x - w, y - h, x + w, y + h, fill="#F9D44A", outline="#D9A21C", width=p.w(0.2))
-            p.oval(x - w * 0.6, y - h * 0.7, x - w * 0.05, y - h * 0.1, fill="#FDEB9A", outline="")
-    p.poly([-0.15, 1.0, -0.8, 0.1, -0.7, -0.6, -0.45, -0.1, -0.3, 0.55], fill="#6FAE3A", outline="#3F7A1F",
-           width=p.w(0.4), smooth=True)
-    p.poly([0.15, 1.0, 0.85, 0.05, 0.75, -0.45, 0.45, 0.0, 0.25, 0.55], fill="#8BC34A", outline="#3F7A1F",
-           width=p.w(0.4), smooth=True)
-    p.line([-0.55, -0.2, -0.3, 0.6], fill="#A5D46A", width=p.w(0.5), smooth=True)
-
-
-def _food_broccoli(p):
-    p.poly([-0.18, 0.1, 0.18, 0.1, 0.28, 0.98, -0.28, 0.98], fill="#9CCC65", outline="#689F38", width=p.w(0.4))
-    p.line([0, 0.2, -0.45, -0.15], fill="#9CCC65", width=p.w(2), capstyle="round")
-    p.line([0, 0.2, 0.45, -0.15], fill="#9CCC65", width=p.w(2), capstyle="round")
-    p.line([-0.08, 0.3, -0.12, 0.9], fill="#C5E1A5", width=p.w(0.6))
-    rng = random.Random(8)
-    for x, y, r in ((-0.55, -0.2, 0.32), (0.55, -0.2, 0.32), (-0.3, -0.5, 0.36), (0.3, -0.5, 0.36),
-                    (0, -0.72, 0.34), (0, -0.25, 0.34), (-0.25, -0.05, 0.25), (0.25, -0.05, 0.25)):
-        p.circle(x, y, r, fill="#1E6B2B", outline="#154D1F", width=p.w(0.3))
-        for _ in range(4):
-            a, d = rng.uniform(0, 2 * math.pi), rng.uniform(0, r * 0.55)
-            p.circle(x + d * math.cos(a) - 0.04, y + d * math.sin(a) - 0.04, r * 0.35,
-                     fill=rng.choice(["#2E8B3D", "#388E3C", "#43A047"]), outline="")
-    for x, y in ((-0.35, -0.6), (0.1, -0.85), (0.35, -0.55), (-0.6, -0.3)):
-        p.circle(x, y, 0.06, fill="#7CC576", outline="")
-
-
-def _food_hamburger(p):
-    lw = p.w(0.4)
-    p.arc(-0.9, 0.2, 0.9, 1.0, 180, 180, style="chord", fill="#C8823A", outline="#8E5A24", width=lw)
-    p.rect(-0.88, 0.45, 0.88, 0.6, fill="#E2B076", outline="")
-    p.poly([-0.95, 0.15, -0.8, 0.45, 0.8, 0.45, 0.95, 0.15, 0.8, 0.0, -0.8, 0.0], fill="#5A3416",
-           outline="#3A200C", width=lw, smooth=True)
-    for x in (-0.55, -0.15, 0.25, 0.6):
-        p.line([x, 0.12, x + 0.15, 0.3], fill="#3A200C", width=lw)
-    p.poly([-0.9, 0.02, 0.9, 0.02, 0.75, 0.25, 0.55, 0.05, 0.1, 0.32, -0.2, 0.05, -0.6, 0.28, -0.75, 0.05],
-           fill="#F9C531", outline="#D99A0E", width=lw)
-    p.rect(-0.8, -0.14, 0.8, 0.0, fill="#D9362B", outline="#A82419", width=lw)
-    p.line([-1.0, -0.12, -0.75, -0.02, -0.5, -0.14, -0.25, -0.02, 0, -0.14, 0.25, -0.02, 0.5, -0.14, 0.75, -0.02,
-            1.0, -0.12], fill="#6DB33F", width=p.w(1.8), smooth=True)
-    p.arc(-0.92, -1.0, 0.92, 0.25, 0, 180, style="chord", fill="#C8823A", outline="#8E5A24", width=lw)
-    p.arc(-0.8, -0.92, 0.65, 0.1, 30, 130, style="chord", fill="#DE9B4E", outline="")
-    p.oval(-0.55, -0.82, -0.15, -0.6, fill="#ECB678", outline="")
-    for x, y in ((-0.5, -0.55), (-0.15, -0.72), (0.2, -0.65), (0.5, -0.45), (-0.1, -0.45), (0.25, -0.38),
-                 (-0.6, -0.3)):
-        p.oval(x - 0.07, y - 0.035, x + 0.07, y + 0.035, fill="#FFF3D6", outline="#E0CFA8", width=1)
-
-
-def _food_hotdog(p):
-    lw = p.w(0.4)
-    p.oval(-0.92, -0.05, 0.92, 0.7, fill="#C8823A", outline="#8E5A24", width=lw)
-    p.oval(-0.85, 0.0, 0.85, 0.5, fill="#E2A75E", outline="")
-    p.oval(-1.0, -0.3, 1.0, 0.25, fill="#A8432A", outline="#6E2515", width=lw)
-    p.oval(-0.9, -0.25, 0.85, 0.05, fill="#C0583A", outline="")
-    p.line([-0.7, -0.17, 0.6, -0.17], fill="#E08A6E", width=p.w(0.6), capstyle="round")
-    p.line([-0.7, -0.05, -0.5, -0.15, -0.3, -0.03, -0.1, -0.15, 0.1, -0.03, 0.3, -0.15, 0.5, -0.03, 0.7, -0.13],
-           fill="#F4C430", width=p.w(1.1), smooth=True, capstyle="round")
-    p.oval(-0.88, 0.2, 0.88, 0.75, fill="#C8823A", outline="#8E5A24", width=lw)
-    p.oval(-0.7, 0.25, 0.4, 0.45, fill="#DE9B4E", outline="")
-
-
-def _food_cookie(p):
-    rng = random.Random(9)
-    edge = []
-    for i in range(16):
-        a, r = i * math.pi / 8, rng.uniform(0.86, 0.95)
-        edge += [r * math.cos(a), r * math.sin(a)]
-    p.poly(edge, fill="#B0763A", outline="#7E4E22", width=p.w(0.4), smooth=True)
-    p.poly(_scaled(edge, 0.86, -0.04, -0.04), fill="#D6A15E", outline="", smooth=True)
-    p.oval(-0.5, -0.55, 0.1, -0.2, fill="#E3B677", outline="")
-    for x1, y1, x2, y2 in ((-0.35, 0.05, -0.05, 0.2), (0.2, -0.25, 0.45, -0.05)):
-        p.line([x1, y1, (x1 + x2) / 2 + 0.05, (y1 + y2) / 2 - 0.05, x2, y2], fill="#A86E35", width=p.w(0.4))
-    for x, y in ((-0.45, -0.2), (0.2, -0.5), (0.5, 0.2), (-0.1, 0.4), (-0.5, 0.4), (0.15, 0.05), (0.45, -0.35)):
-        pts = []
-        for i in range(5):
-            a, r = i * 2 * math.pi / 5 + rng.uniform(0, 0.6), rng.uniform(0.08, 0.13)
-            pts += [x + r * math.cos(a), y + r * math.sin(a)]
-        p.poly(pts, fill="#3E2312", outline="", smooth=True)
-        p.circle(x - 0.03, y - 0.03, 0.03, fill="#7A4A2A", outline="")
-
-
-FOOD_DRAWERS = {
-    "orange": _food_orange, "pear": _food_pear, "grapes": _food_grapes, "carrot": _food_carrot,
-    "cucumber": _food_cucumber, "tomato": _food_tomato, "pepper": _food_pepper, "corn": _food_corn,
-    "broccoli": _food_broccoli, "hamburger": _food_hamburger, "hotdog": _food_hotdog, "cookie": _food_cookie,
-    "apple": _food_apple, "cake": _food_cake, "watermelon": _food_watermelon, "donut": _food_donut,
-    "cupcake": _food_cupcake, "strawberry": _food_strawberry, "icecream": _food_icecream,
-    "pizza": _food_pizza, "banana": _food_banana, "cherries": _food_cherries,
-}
-FOOD_KINDS = list(FOOD_DRAWERS)
+FOOD_KINDS = ["apple", "banana", "orange", "pear", "grapes", "strawberry", "cherries", "watermelon", "carrot",
+              "cucumber", "tomato", "pepper", "corn", "broccoli", "pizza", "hamburger", "hotdog", "cake", "cupcake",
+              "donut", "cookie", "icecream"]
+CHICKEN_BELLY = 0.11  # how far below the picture's center the hen's white belly is (fraction of its size)
 
 
 def draw_food(canvas, kind, x, y, r, tags=()):
-    FOOD_DRAWERS[kind](Pen(canvas, x, y, r, tags=tags))
-
-
-def draw_chicken(canvas, x, y, r, tags=()):
-    p = Pen(canvas, x, y, r, tags=tags)
-    for fx in (-0.3, 0.3):
-        p.line([fx, 0.85, fx, 1.1, fx - 0.15, 1.2], fill=ORANGE, width=p.w(1))
-    for cx, cy, cr in ((-0.18, -0.85, 0.14), (0, -0.95, 0.16), (0.18, -0.85, 0.14)):
-        p.circle(cx, cy, cr, fill="#D63031", outline="")
-    p.oval(-1.05, -0.1, -0.55, 0.6, fill=LIGHT_GRAY, outline=DARK, width=p.w(0.5))
-    p.oval(0.55, -0.1, 1.05, 0.6, fill=LIGHT_GRAY, outline=DARK, width=p.w(0.5))
-    p.oval(-0.8, -0.8, 0.8, 0.95, fill=WHITE, outline=DARK, width=p.w(0.6))
-    for ex in (-0.25, 0.25):
-        p.circle(ex, -0.4, 0.09, fill=DARK, outline="")
-    p.poly([-0.13, -0.25, 0.13, -0.25, 0, -0.05], fill=ORANGE, outline="")
-    p.oval(-0.06, -0.08, 0.06, 0.1, fill="#D63031", outline="")
-
-
-# ---------------------------------------------------------------- pizza
-
-SAUCE_COLORS = {"tomato_sauce": "#C8341F", "cream_sauce": "#F6EAD0"}
-CHEESE = "#FBE3A0"
-TOPPING_SIZE = {"olives": 0.085, "mushrooms": 0.115, "corn": 0.085, "pepper": 0.12, "onion": 0.12,
-                "pineapple": 0.14, "basil": 0.15}
-
-
-def _wobbly(rng, r, n=18, jitter=0.04, cx=0.0, cy=0.0):
-    """Points of a roughly round, slightly uneven outline."""
-    pts = []
-    for i in range(n):
-        a, d = i * 2 * math.pi / n, r * (1 + rng.uniform(-jitter, jitter))
-        pts += [cx + d * math.cos(a), cy + d * math.sin(a)]
-    return pts
-
-
-def _band(r1, r2, a1, a2, n=10):
-    """Points of a curved strip between radii r1 < r2 from angle a1 to a2 (degrees)."""
-    outer, inner = [], []
-    for i in range(n + 1):
-        a = math.radians(a1 + (a2 - a1) * i / n)
-        outer += [r2 * math.cos(a), r2 * math.sin(a)]
-        inner = [r1 * math.cos(a), r1 * math.sin(a)] + inner
-    return outer + inner
-
-
-def _arc_pts(r, a1, a2, n=8):
-    pts = []
-    for i in range(n + 1):
-        a = math.radians(a1 + (a2 - a1) * i / n)
-        pts += [r * math.cos(a), r * math.sin(a)]
-    return pts
-
-
-def _topping(p, kind, under=CHEESE):
-    """One topping piece around p's origin (unit = piece radius); under = the color showing through holes."""
-    if kind == "olives":
-        p.circle(0, 0, 1, fill="#2B2A28", outline="#111111", width=p.w(0.6))
-        p.circle(0.06, 0.06, 0.42, fill=under, outline="#111111", width=p.w(0.5))
-        p.line(_arc_pts(0.72, 195, 265, 4), fill="#7A7A7A", width=p.w(1.2), smooth=True, capstyle="round")
-    elif kind == "mushrooms":
-        body = [-1, 0.1, -0.92, -0.45, -0.5, -0.85, 0, -0.95, 0.5, -0.85, 0.92, -0.45, 1, 0.1, 0.55, 0.18,
-                0.36, 0.22, 0.42, 0.95, -0.42, 0.95, -0.36, 0.22, -0.55, 0.18]
-        p.poly(body, fill="#EADBC4", outline="#8B6A4A", width=p.w(0.7), smooth=True)
-        p.line([-0.85, 0.0, -0.8, -0.42, -0.45, -0.75, 0, -0.84, 0.45, -0.75, 0.8, -0.42, 0.85, 0.0],
-               fill="#A47A55", width=p.w(1.4), smooth=True)
-        p.line([-0.5, 0.1, 0.5, 0.1], fill="#C4A887", width=p.w(0.6))
-        p.line([-0.15, 0.3, -0.12, 0.8], fill="#F7EEDF", width=p.w(0.7))
-    elif kind == "corn":
-        for x, y in ((-0.45, 0.3), (0.45, 0.3), (0.0, -0.42)):
-            p.oval(x - 0.42, y - 0.48, x + 0.42, y + 0.42, fill="#F5C518", outline="#C99A0E", width=p.w(0.5))
-            p.circle(x - 0.12, y - 0.15, 0.14, fill="#FCE68A", outline="")
-    elif kind == "pepper":
-        p.poly(_band(0.68, 1, 200, 340), fill="#3E9B3A", outline="#25672A", width=p.w(0.5))
-        p.line(_arc_pts(0.86, 210, 330), fill="#7CC45E", width=p.w(0.8), smooth=True)
-    elif kind == "onion":
-        for r1, r2, a1, a2 in ((0.82, 1, 0, 270), (0.5, 0.66, 40, 300)):
-            p.poly(_band(r1, r2, a1, a2, 14), fill="#ECD7E9", outline="#8E3B7A", width=p.w(0.6), smooth=True)
-    elif kind == "pineapple":
-        p.poly(_band(0.45, 1, -35, 35, 4), fill="#F6CF45", outline="#C99A0E", width=p.w(0.5))
-        p.line(_arc_pts(0.5, -30, 30, 4), fill="#E7B52F", width=p.w(1.4))
-        for a in (-18, 0, 18):
-            ra = math.radians(a)
-            p.line([0.6 * math.cos(ra), 0.6 * math.sin(ra), 0.92 * math.cos(ra), 0.92 * math.sin(ra)],
-                   fill="#E0B030", width=p.w(0.4))
-    elif kind == "basil":
-        _leaf(p, -1, 0, 1, 0, "#2F8A3A", 0.36)
-
-
-def draw_ingredient(canvas, kind, x, y, r, tags=()):
-    """Icon of a pizza ingredient: a jar of sauce, a wedge of cheese, or a bowl of a topping."""
-    p = Pen(canvas, x, y, r, tags=tags)
-    lw = p.w(0.5)
-    if kind in SAUCE_COLORS:
-        color = SAUCE_COLORS[kind]
-        p.poly([-0.65, -0.45, 0.65, -0.45, 0.75, 0.0, 0.7, 0.95, -0.7, 0.95, -0.75, 0.0], fill=color,
-               outline=darken(color, 0.4), width=lw, smooth=True)
-        p.rect(-0.72, 0.05, 0.72, 0.6, fill="#FFF8E1", outline=darken("#FFF8E1", 0.2), width=lw)
-        if kind == "tomato_sauce":
-            _food_tomato(p.sub(0, 0.33, 0.24))
-        else:
-            p.poly([0, 0.12, 0.17, 0.4, 0, 0.52, -0.17, 0.4], fill="#E3D3B0", outline="#B9A47A", width=lw,
-                   smooth=True)
-        p.line([-0.5, -0.3, -0.55, 0.0], fill=lighten(color, 0.5), width=p.w(1), capstyle="round")
-        p.rect(-0.7, -0.85, 0.7, -0.45, fill="#B0BEC5", outline="#607D8B", width=lw)
-        for lx in (-0.45, -0.15, 0.15, 0.45):
-            p.line([lx, -0.8, lx, -0.5], fill="#90A4AE", width=lw)
-        p.line([-0.62, -0.76, 0.62, -0.76], fill="#ECEFF1", width=lw)
-    elif kind == "cheese":
-        p.poly([-0.9, 0.7, 0.9, 0.7, 0.9, -0.05, -0.9, 0.25], fill="#F9D65C", outline="#C99A1E", width=lw)
-        p.poly([-0.9, 0.25, 0.9, -0.05, 0.45, -0.65], fill="#FCE38A", outline="#C99A1E", width=lw)
-        for hx, hy, hr in ((-0.45, 0.45, 0.13), (0.25, 0.3, 0.1), (0.6, 0.5, 0.08), (0.35, -0.18, 0.07)):
-            p.oval(hx - hr, hy - hr * 0.8, hx + hr, hy + hr * 0.8, fill="#E0B23A", outline="#C99A1E", width=1)
-    else:
-        p.oval(-0.95, -0.1, 0.95, 0.3, fill="#CFD8DC", outline="#90A4AE", width=lw)
-        size = 0.42 * TOPPING_SIZE[kind] / 0.115
-        for i, (dx, dy) in enumerate(((-0.4, 0.0), (0.4, 0.0), (0.0, -0.25))):
-            _topping(p.sub(dx, dy, size, 0.9 * i), kind, "#CFD8DC")
-        p.arc(-0.95, -0.65, 0.95, 0.85, 180, 180, style="chord", fill="#FAFAFA", outline="#90A4AE", width=lw)
-        p.line([-0.6, 0.45, -0.3, 0.62], fill=WHITE, width=p.w(1), capstyle="round")
-
-
-def draw_pizza(canvas, x, y, r, layers=(), tags=()):
-    """A pizza seen from above. layers: list of (ingredient, quantity) in the order they were added."""
-    p = Pen(canvas, x, y, r, tags=tags)
-    rng = random.Random(11)
-    crust = _wobbly(rng, 1.0, 26, 0.025)
-    p.poly(crust, fill="#B8742F", outline="#7E4A1C", width=p.w(0.6), smooth=True)
-    p.poly(_scaled(crust, 0.96, -0.012, -0.018), fill="#D9994E", outline="", smooth=True)
-    p.line(_arc_pts(0.93, 200, 280), fill="#EEC27F", width=p.w(0.6), smooth=True, capstyle="round")
-    for _ in range(12):
-        a, d = rng.uniform(0, 2 * math.pi), rng.uniform(0.88, 0.95)
-        bx, by = d * math.cos(a), d * math.sin(a)
-        p.oval(bx - 0.05, by - 0.035, bx + 0.05, by + 0.035, fill="#9A5A22", outline="")
-    p.poly(_wobbly(rng, 0.85, 22, 0.02), fill="#F1D3A0", outline="#CF9A58", width=p.w(0.4), smooth=True)
-    top = "#F1D3A0"
-    for kind, quantity in layers:
-        lr = random.Random(kind)
-        if kind in SAUCE_COLORS:
-            color = SAUCE_COLORS[kind]
-            p.poly(_wobbly(lr, 0.8, 24, 0.035), fill=color, outline=darken(color, 0.12), width=p.w(0.3),
-                   smooth=True)
-            for _ in range(16):
-                a, d = lr.uniform(0, 2 * math.pi), 0.72 * math.sqrt(lr.random())
-                p.circle(d * math.cos(a), d * math.sin(a), lr.uniform(0.03, 0.07),
-                         fill=lr.choice([darken(color, 0.12), lighten(color, 0.12)]), outline="")
-            for _ in range(18):
-                a, d = lr.uniform(0, 2 * math.pi), 0.75 * math.sqrt(lr.random())
-                fleck = "#4F7A2A" if kind == "tomato_sauce" else "#3A3A3A"
-                p.circle(d * math.cos(a), d * math.sin(a), 0.012, fill=fleck, outline="")
-            top = color
-        elif kind == "cheese":
-            big = min(0.5 + 0.05 * quantity, 0.76)
-            p.poly(_wobbly(lr, big, 20, 0.08), fill=CHEESE, outline="#EBC873", width=p.w(0.3), smooth=True)
-            for _ in range(3 + min(quantity, 8)):
-                a = lr.uniform(0, 2 * math.pi)
-                d, br = big * lr.uniform(0.75, 0.95), lr.uniform(0.1, 0.17)
-                p.poly(_wobbly(lr, br, 10, 0.15, d * math.cos(a), d * math.sin(a)), fill=CHEESE, outline="",
-                       smooth=True)
-            for _ in range(5):
-                a, d = lr.uniform(0, 2 * math.pi), big * 0.6 * math.sqrt(lr.random())
-                p.poly(_wobbly(lr, lr.uniform(0.08, 0.14), 8, 0.2, d * math.cos(a), d * math.sin(a)),
-                       fill="#FFF3CF", outline="", smooth=True)
-            for _ in range(4 + min(quantity, 6)):
-                a, d = lr.uniform(0, 2 * math.pi), big * 0.85 * math.sqrt(lr.random())
-                bx, by, br = d * math.cos(a), d * math.sin(a), lr.uniform(0.035, 0.06)
-                p.circle(bx, by, br, fill="#E2A54A", outline="")
-                p.circle(bx + br * 0.2, by + br * 0.2, br * 0.45, fill="#C98A35", outline="")
-            top = CHEESE
-        else:
-            placed = []
-            for _ in range(min(quantity, 12)):
-                for _try in range(40):
-                    a, d = lr.uniform(0, 2 * math.pi), 0.66 * math.sqrt(lr.random())
-                    px, py = d * math.cos(a), d * math.sin(a)
-                    if all(math.hypot(px - qx, py - qy) > 0.22 for qx, qy in placed):
-                        break
-                placed.append((px, py))
-                _topping(p.sub(px, py, TOPPING_SIZE[kind], lr.uniform(0, 2 * math.pi)), kind, top)
-
-
-# ---------------------------------------------------------------- the dragon's home
-
-DRINK_COLORS = {"water": "#AEE3FF", "juice": "#FFA502", "grape_juice": "#8E44AD", "lemonade": "#FFF176",
-                "soda": "#DFF9FB", "milkshake": "#FFB8D1", "milkshake_choc": "#8D5524", "milkshake_vanilla": "#FFF3D6"}
-POTION_COLORS = {"potion_energy": "#A29BFE", "potion_super": "#FD79A8"}
+    """A food about 2r wide, centered on (x, y)."""
+    draw_sprite(canvas, "food_%s.png" % kind, x, y, 2.4 * r, 2.4 * r, tags=tags)
 
 
 def draw_drink(canvas, kind, x, y, r, tags=()):
     """A glass of a drink, or a potion bottle (r = half the height)."""
-    p = Pen(canvas, x, y, r, tags=tags)
-    lw = p.w(0.6)
-    if kind in POTION_COLORS:
-        p.oval(-0.65, -0.35, 0.65, 0.95, fill=POTION_COLORS[kind], outline=DARK, width=lw)
-        p.rect(-0.22, -0.8, 0.22, -0.3, fill="#DFF9FB", outline=DARK, width=lw)
-        p.rect(-0.28, -1.0, 0.28, -0.78, fill="#A0522D", outline=DARK, width=lw)
-        p.circle(-0.25, 0.25, 0.12, fill=WHITE, outline="")
-        p.star(0.15, 0.35, 0.22, YELLOW)
-        if kind == "potion_super":
-            p.star(-0.6, -0.6, 0.18, YELLOW)
-            p.star(0.65, -0.5, 0.14, YELLOW)
-        return
-    p.poly([-0.6, -0.55, 0.6, -0.55, 0.45, 0.95, -0.45, 0.95], fill=DRINK_COLORS[kind], outline="")
-    if kind == "soda":
-        for bx, by in ((-0.2, 0.6), (0.15, 0.3), (-0.05, -0.05), (0.25, -0.35), (-0.3, 0.1)):
-            p.circle(bx, by, 0.08, fill="", outline="#74B9FF", width=p.w(0.4))
-    if kind == "grape_juice":
-        for gx, gy in ((0.45, -1.0), (0.7, -1.0), (0.58, -0.8)):
-            p.circle(gx, gy, 0.13, fill="#8E44AD", outline=DARK, width=p.w(0.3))
-    if kind.startswith("milkshake"):
-        for cx in (-0.3, 0, 0.3):
-            p.circle(cx, -0.7, 0.28, fill=WHITE, outline="")
-        if kind == "milkshake_choc":
-            p.line([-0.4, -0.75, -0.1, -0.65, 0.2, -0.75, 0.4, -0.65], fill="#4E2A0E", width=p.w(0.6))
-        p.circle(0.05, -1.0, 0.13, fill="#D63031", outline="")
-    if kind == "lemonade":
-        p.circle(0.55, -0.75, 0.3, fill="#FFF176", outline="#F9CA24", width=lw)
-    if kind == "juice":
-        p.arc(0.25, -1.05, 0.95, -0.45, 180, 180, style="chord", fill="#FFA502", outline=DARK, width=lw)
-    p.line([0.2, -0.4, 0.5, -1.25], fill="#E84393", width=p.w(0.9))
-    p.poly([-0.75, -0.95, 0.75, -0.95, 0.5, 1.0, -0.5, 1.0], fill="", outline=DARK, width=lw)
-    p.line([-0.4, -0.6, -0.3, 0.6], fill=WHITE, width=p.w(0.6))
+    draw_sprite(canvas, "drink_%s.png" % kind, x, y, 2.2 * r, 2.2 * r, tags=tags)
 
 
 def market_icon(canvas, item_id, x, y, r, tags=()):
@@ -2277,6 +1699,61 @@ def market_icon(canvas, item_id, x, y, r, tags=()):
         draw_food(canvas, item_id, x, y, r, tags)
     else:
         draw_drink(canvas, item_id, x, y, r, tags)
+
+
+def draw_chicken(canvas, x, y, r, tags=()):
+    """A flying hen whose white belly (for its number) is at (x, y + 0.45 r)."""
+    side = 2.75 * r
+    draw_sprite(canvas, "chicken.png", x, y + 0.45 * r - CHICKEN_BELLY * side, side, side, tags=tags)
+
+
+PIZZA_SAUCE_KINDS = ("tomato_sauce", "cream_sauce")
+# Size of one piece of each topping on the pizza (fraction of the pizza's radius).
+TOPPING_SIZE = {"olives": 0.2, "mushrooms": 0.27, "corn": 0.17, "pepper": 0.3, "onion": 0.28,
+                "pineapple": 0.27, "basil": 0.32}
+
+
+def topping_spots(kind, quantity):
+    """Where the pieces of a topping lie on a pizza of radius 1: [(x, y, mirrored)], always the same for a kind."""
+    rng = random.Random(kind)
+    placed = []
+    for _ in range(min(quantity, 12)):
+        for _try in range(40):
+            a, d = rng.uniform(0, 2 * math.pi), 0.62 * math.sqrt(rng.random())
+            px, py = d * math.cos(a), d * math.sin(a)
+            if all(math.hypot(px - qx, py - qy) > 0.22 for qx, qy, _f in placed):
+                break
+        placed.append((px, py, rng.random() < 0.5))
+    return placed
+
+
+def draw_pizza(canvas, x, y, r, layers=(), tags=(), new_tags=()):
+    """A pizza seen from above. layers: list of (ingredient, quantity) in the order they were added.
+    The pieces of the last topping also get new_tags (so they can be dropped onto the pizza)."""
+    kinds = [kind for kind, _q in layers]
+    sauce = next((k for k in kinds if k in PIZZA_SAUCE_KINDS), None)
+    base = "_".join(k for k in (sauce, "cheese" if "cheese" in kinds else None) if k) or "dough"
+    draw_sprite(canvas, "pizza_%s.png" % base, x, y, 2 * r / 0.94, 2 * r / 0.94, tags=tags)
+    toppings = [(k, q) for k, q in layers if k in TOPPING_SIZE]
+    for i, (kind, quantity) in enumerate(toppings):
+        side = 2.2 * TOPPING_SIZE[kind] * r
+        item_tags = tuple(tags) + (tuple(new_tags) if i == len(toppings) - 1 and kinds[-1] == kind else ())
+        for px, py, flip in topping_spots(kind, quantity):
+            draw_sprite(canvas, "topping_%s.png" % kind, x + px * r, y + py * r, side, side, flip, tags=item_tags)
+
+
+def draw_ingredient(canvas, kind, x, y, r, tags=()):
+    """Icon of a pizza ingredient: a jar of sauce, a wedge of cheese, or a bowl of a topping."""
+    side = 2.2 * r
+    if kind in PIZZA_SAUCE_KINDS:
+        draw_sprite(canvas, "jar_%s.png" % kind, x, y, side, side, tags=tags)
+    elif kind == "cheese":
+        draw_sprite(canvas, "cheese.png", x, y, side, side, tags=tags)
+    else:
+        draw_sprite(canvas, "bowl.png", x, y + 0.12 * side, side, side, tags=tags)
+        for dx, dy, flip in ((-0.2, -0.08, False), (0.2, -0.08, True), (0.0, -0.2, False)):
+            draw_sprite(canvas, "topping_%s.png" % kind, x + dx * side, y + dy * side, 0.42 * side, 0.42 * side, flip,
+                        tags=tags)
 
 
 # Size (w, h) of each kind in room pixels, and whether its (x, y) is the bottom center or the center.
@@ -2292,291 +1769,29 @@ def furniture_box(kind, x, y):
     return x - w / 2, y - h, x + w / 2, y
 
 
-def _crown(p, x, y, w, color=GOLD):
-    """A crown standing on (x, y), w wide."""
-    h = w * 0.7
-    p.poly([x - w / 2, y, x + w / 2, y, x + w / 2, y - h, x + w / 4, y - h / 2, x, y - h, x - w / 4, y - h / 2,
-            x - w / 2, y - h], fill=color, outline=DARK, width=p.w(18))
-    for gx, gc in ((x - w / 4, RED), (x, BLUE), (x + w / 4, GREEN)):
-        p.circle(gx, y - h * 0.22, w * 0.07, fill=gc, outline="")
-
-
-def _blanket(p, color):
-    p.rect(-30, -72, 115, -32, fill=color, outline=DARK, width=p.w(24))
-    p.line([-10, -72, -10, -32], fill=lighten(color, 0.35), width=p.w(36))
-
-
-BED_HEADBOARD_TOP = {"plain": -125, "prince": -140, "princess": -135, "king": -150, "queen": -145}
-
-
-def _bed(p, value):
-    style, blanket, frame = value
-    lw = p.w(24)
-    if style in ("princess", "queen"):
-        curtain = lighten(blanket, 0.5)
-        for x in (-112, 112):
-            p.line([x, -8, x, -185], fill=frame if style == "princess" else GOLD, width=p.w(60))
-        p.poly([-118, -168, -55, -168, -112, -70], fill=curtain, outline=DARK, width=1)
-        p.poly([118, -168, 55, -168, 112, -70], fill=curtain, outline=DARK, width=1)
-        p.poly([-125, -190, 125, -190, 115, -168, -115, -168], fill=blanket, outline=DARK, width=lw)
-        for x in range(-100, 101, 40):
-            p.circle(x, -168, 6, fill=blanket, outline=DARK, width=1)
-    for x in (-105, 100):
-        p.rect(x, -14, x + 8, 0, fill=darken(frame, 0.3), outline="")
-    top = BED_HEADBOARD_TOP[style]
-    if style == "princess":
-        p.rect(-115, top + 12, -92, -10, fill=frame, outline=DARK, width=lw)
-        p.circle(-103.5, top + 12, 11.5, fill=frame, outline=DARK, width=lw)
-        p.heart(-103.5, top + 35, 8, PINK)
-    else:
-        p.rect(-118, top, -90, -10, fill=frame, outline=DARK, width=lw)
-    if style in ("prince", "king", "queen"):
-        _crown(p, -104, top, {"prince": 26, "king": 36, "queen": 28}[style],
-               "#DFE6E9" if style == "prince" else GOLD)
-    if style == "king":
-        for y in (-110, -80):
-            p.circle(-104, y, 5, fill=RED, outline=DARK, width=1)
-    if style == "queen":
-        p.heart(-104, top + 30, 8, PINK)
-    p.rect(-95, -45, 115, -12, fill=frame, outline=DARK, width=lw)
-    if style != "plain":
-        p.line([-95, -28, 115, -28], fill=WHITE if frame == GOLD else GOLD, width=p.w(36))
-    p.rect(-92, -68, 112, -44, fill=WHITE, outline=DARK, width=lw)
-    p.oval(-88, -85, -38, -58, fill=WHITE, outline=DARK, width=lw)
-    _blanket(p, blanket)
-    if style in ("princess", "queen"):
-        for x in (10, 50, 90):
-            p.star(x, -52, 6, WHITE)
-
-
-def _fridge(p, color):
-    lw = p.w(24)
-    p.rect(-46, -225, 46, -4, fill=color, outline=DARK, width=lw)
-    p.line([-46, -150, 46, -150], fill=DARK, width=lw)
-    p.rect(26, -200, 33, -165, fill="#B2BEC3", outline=DARK, width=1)
-    p.rect(26, -135, 33, -80, fill="#B2BEC3", outline=DARK, width=1)
-    for x, y, c in ((-20, -190, RED), (-5, -180, YELLOW), (-25, -120, GREEN)):
-        p.circle(x, y, 6, fill=c, outline="")
-    p.rect(-40, -4, -30, 0, fill=DARK, outline="")
-    p.rect(30, -4, 40, 0, fill=DARK, outline="")
-
-
-def _sofa(p, value):
-    style, color = value
-    lw = p.w(24)
-    dark = darken(color, 0.25)
-    for x in (-88, 80):
-        p.rect(x, -12, x + 8, 0, fill=DARK, outline="")
-    if style == "round":
-        p.poly([-90, -40, -90, -78, -55, -100, 0, -106, 55, -100, 90, -78, 90, -40], fill=color, outline=DARK,
-               width=lw, smooth=True)
-        p.rect(-88, -48, 88, -12, fill=lighten(color, 0.15), outline=DARK, width=lw)
-        for x in (-92, 92):
-            p.oval(x - 15, -72, x + 15, -10, fill=dark, outline=DARK, width=lw)
-        p.circle(-40, -66, 14, fill=WHITE, outline=DARK, width=1)
-        p.circle(40, -66, 14, fill=YELLOW, outline=DARK, width=1)
-        return
-    p.rect(-88, -95, 88, -40, fill=color, outline=DARK, width=lw)
-    p.rect(-88, -48, 88, -12, fill=lighten(color, 0.15), outline=DARK, width=lw)
-    p.line([0, -48, 0, -12], fill=dark, width=lw)
-    p.rect(-102, -70, -80, -10, fill=dark, outline=DARK, width=lw)
-    p.rect(80, -70, 102, -10, fill=dark, outline=DARK, width=lw)
-    if style == "chester":
-        for x in (-60, -30, 0, 30, 60):
-            for y in (-82, -60):
-                p.circle(x + (15 if y == -60 else 0), y, 2.5, fill=dark, outline="")
-        for x in (-91, 91):
-            p.oval(x - 15, -80, x + 15, -62, fill=dark, outline=DARK, width=lw)
-    else:
-        p.oval(-70, -85, -30, -50, fill=YELLOW, outline=DARK, width=1)
-
-
-def _lamp(p, value):
-    style, color = value
-    lw = p.w(24)
-    if style == "mushroom":
-        p.oval(-35, -72, 35, -60, fill=lighten(YELLOW, 0.5), outline="")
-        p.rect(-12, -66, 12, 0, fill="#FFF3D6", outline=DARK, width=lw)
-        p.arc(-45, -115, 45, -35, 0, 180, style="chord", fill=color, outline=DARK, width=lw)
-        for x, y, r in ((-22, -88, 7), (8, -100, 6), (26, -82, 5), (0, -82, 4)):
-            p.circle(x, y, r, fill=WHITE, outline="")
-        return
-    if style == "lava":
-        p.poly([-12, -30, 12, -30, 18, -80, 8, -120, -8, -120, -18, -80], fill=lighten(color, 0.6), outline=DARK,
-               width=lw)
-        for x1, y1, x2, y2 in ((-9, -56, 7, -36), (-3, -96, 11, -74), (-10, -114, 0, -104)):
-            p.oval(x1, y1, x2, y2, fill=color, outline="")
-        p.poly([-22, 0, 22, 0, 12, -30, -12, -30], fill=DARK, outline="")
-        p.poly([-8, -120, 8, -120, 5, -135, -5, -135], fill=DARK, outline="")
-        return
-    p.oval(-22, -8, 22, 0, fill=DARK, outline="")
-    p.line([0, -4, 0, -115], fill=DARK, width=p.w(48))
-    p.poly([-32, -112, 32, -112, 20, -155, -20, -155], fill=color, outline=DARK, width=lw)
-    if style == "star":
-        p.star(0, -133, 12, YELLOW)
-    else:
-        p.oval(-30, -114, 30, -104, fill=lighten(YELLOW, 0.5), outline="")
-
-
-def _table(p, value):
-    style, color = value
-    lw = p.w(24)
-    if style == "round":
-        top = -57
-        p.oval(-26, -8, 26, 2, fill=darken(color, 0.3), outline="")
-        p.rect(-6, -55, 6, -4, fill=darken(color, 0.2), outline=DARK, width=1)
-        p.oval(-48, -64, 48, -46, fill=color, outline=DARK, width=lw)
-    else:
-        top = -60
-        for x in (-40, 32):
-            p.rect(x, -50, x + 8, 0, fill=darken(color, 0.2), outline=DARK, width=1)
-        p.rect(-48, -60, 48, -48, fill=color, outline=DARK, width=lw)
-        if style == "cloth":
-            top = -62
-            p.rect(-52, -62, 52, -30, fill=WHITE, outline=DARK, width=lw)
-            for row, y in enumerate((-62, -51, -40)):
-                for x in range(-52 + (row % 2) * 13, 52, 26):
-                    p.rect(x, y, min(x + 13, 52), y + 10, fill=color, outline="")
-    p.rect(-14, top - 27, 2, top, fill=WHITE, outline=DARK, width=1)
-    p.arc(-2, top - 23, 10, top - 7, 270, 180, style="arc", outline=DARK, width=1)
-    p.circle(22, top - 7, 8, fill=RED, outline="")
-
-
-def _rug(p, value):
-    style, colors = value
-    if style == "oval":
-        for i in range(5):
-            k = 1 - i * 0.18
-            p.oval(-115 * k, -31 * k, 115 * k, 31 * k, fill=colors[i % len(colors)], outline="")
-    elif style == "rect":
-        for y in range(-24, 25, 8):
-            p.line([-119, y, 119, y], fill=colors[0], width=1)
-        p.rect(-110, -28, 110, 28, fill=colors[0], outline=darken(colors[0], 0.2), width=p.w(24))
-        for i, x in enumerate(range(-90, 91, 30)):
-            p.rect(x - 6, -28, x + 6, 28, fill=colors[1 + i % (len(colors) - 1)], outline="")
-    else:
-        for a in range(6):
-            ang = a * math.pi / 3
-            cx, cy = 70 * math.cos(ang), 18 * math.sin(ang)
-            p.oval(cx - 45, cy - 13, cx + 45, cy + 13, fill=colors[0], outline=darken(colors[0], 0.15))
-        p.oval(-48, -15, 48, 15, fill=colors[1], outline="")
-
-
-def _plant(p, kind):
-    lw = p.w(24)
-    if kind == "cactus":
-        p.rect(-12, -100, 12, -30, fill="#27AE60", outline="#1E8449", width=lw)
-        p.rect(-30, -78, -12, -66, fill="#27AE60", outline="#1E8449", width=lw)
-        p.rect(-30, -95, -20, -70, fill="#27AE60", outline="#1E8449", width=lw)
-        p.rect(12, -70, 28, -60, fill="#27AE60", outline="#1E8449", width=lw)
-        p.circle(0, -102, 6, fill=PINK, outline="")
-    elif kind == "flower":
-        for x, top, c in ((-16, -95, PINK), (0, -108, YELLOW), (16, -92, PURPLE)):
-            p.line([x * 0.3, -35, x, top], fill="#27AE60", width=p.w(36))
-            for a in range(5):
-                ang = a * 2 * math.pi / 5
-                p.circle(x + 8 * math.cos(ang), top + 8 * math.sin(ang), 6, fill=c, outline="")
-            p.circle(x, top, 5, fill=ORANGE, outline="")
-    else:
-        p.rect(-5, -70, 5, -35, fill="#8D5524", outline="")
-        for x, y, r in ((-18, -80, 22), (18, -82, 22), (0, -98, 24)):
-            p.circle(x, y, r, fill="#2ECC71", outline="#1E8449", width=lw)
-    p.poly([-28, -40, 28, -40, 20, 0, -20, 0], fill="#D35400", outline=DARK, width=lw)
-    p.rect(-31, -44, 31, -36, fill="#E67E22", outline=DARK, width=lw)
-
-
-PICTURE_SKY = {"sun": "#81ECEC", "mountain": "#74B9FF", "night": "#1B1B3A", "dragon": "#FFEAA7", "sea": "#81ECEC",
-               "rainbow": "#DFF9FB", "flowers": "#FFF3D6", "heart": "#FFE4EE", "cat": "#D6EAF8"}
-
-
-def _picture(p, value, look=None):
-    scene, frame, shape = value
-    lw = p.w(24)
-    sky = PICTURE_SKY[scene]
-    if shape == "oval":
-        p.oval(-54, -46, 54, 46, fill=frame, outline=DARK, width=lw)
-        p.oval(-45, -37, 45, 37, fill=sky, outline="")
-    else:
-        p.rect(-59, -46, 59, 46, fill=frame, outline=DARK, width=lw)
-        p.rect(-50, -37, 50, 37, fill=sky, outline="")
-    if scene == "sun":
-        p.circle(15, -10, 16, fill=YELLOW, outline=ORANGE, width=lw)
-        p.rect(-50, 18, 50, 37, fill="#55EFC4", outline="")
-    elif scene == "mountain":
-        p.poly([-50, 37, -15, -25, 20, 37], fill="#636E72", outline="")
-        p.poly([0, 37, 28, -10, 50, 20, 50, 37], fill="#2D3436", outline="")
-        p.poly([-22, -14, -15, -25, -8, -14], fill=WHITE, outline="")
-    elif scene == "night":
-        p.circle(25, -15, 13, fill="#FFF3B0", outline="")
-        for sx, sy in ((-30, -20), (-10, 5), (-35, 20), (10, 25)):
-            p.star(sx, sy, 5, YELLOW)
-    elif scene == "sea":
-        p.circle(30, -18, 10, fill=YELLOW, outline="")
-        p.rect(-50, 2, 50, 37, fill="#0984E3", outline="")
-        p.line([-50, 3, -37, -2, -25, 3, -12, -2, 0, 3, 12, -2, 25, 3, 37, -2, 50, 3], fill=WHITE, width=p.w(30))
-        p.oval(-12, 14, 14, 28, fill=ORANGE, outline="")
-        p.poly([-10, 21, -22, 12, -22, 30], fill=ORANGE, outline="")
-        p.circle(8, 19, 2, fill=DARK, outline="")
-    elif scene == "rainbow":
-        for i, color in enumerate((RED, ORANGE, YELLOW, GREEN, BLUE, PURPLE)):
-            r = 42 - i * 5
-            p.arc(-r, 32 - r, r, 32 + r, 0, 180, style="arc", outline=color, width=p.w(60))
-        for cx in (-36, 36):
-            p.circle(cx, 28, 9, fill=WHITE, outline="")
-            p.circle(cx + (8 if cx < 0 else -8), 31, 7, fill=WHITE, outline="")
-    elif scene == "flowers":
-        p.poly([-14, 32, 14, 32, 17, 8, -17, 8], fill="#74B9FF", outline=DARK, width=1)
-        for x, top, color in ((-16, -16, PINK), (0, -26, YELLOW), (16, -14, PURPLE)):
-            p.line([x * 0.4, 8, x, top], fill="#27AE60", width=p.w(24))
-            for a in range(5):
-                ang = a * 2 * math.pi / 5
-                p.circle(x + 6 * math.cos(ang), top + 6 * math.sin(ang), 4.5, fill=color, outline="")
-            p.circle(x, top, 3.5, fill=ORANGE, outline="")
-    elif scene == "heart":
-        p.heart(0, 2, 26, RED)
-        p.heart(-28, -16, 7, PINK)
-        p.heart(28, -14, 6, PINK)
-    elif scene == "cat":
-        p.poly([-20, -4, -17, -28, -4, -14], fill=ORANGE, outline=DARK, width=1)
-        p.poly([20, -4, 17, -28, 4, -14], fill=ORANGE, outline=DARK, width=1)
-        p.circle(0, 6, 22, fill=ORANGE, outline=DARK, width=1)
-        for ex in (-8, 8):
-            p.circle(ex, 1, 3.5, fill=DARK, outline="")
-        p.poly([-3, 9, 3, 9, 0, 13], fill=PINK, outline="")
-        for sx in (-1, 1):
-            p.line([sx * 6, 12, sx * 24, 8], fill=DARK, width=1)
-            p.line([sx * 6, 14, sx * 24, 16], fill=DARK, width=1)
-    else:
-        draw_dragon(p.c, 2, p.x, p.y + 2 * p.u, look, 0.55 * p.u, tags=p.tags)
-
-
-def _wall_swatch(p, color):
-    p.rect(-45, -38, 45, 38, fill=color, outline=DARK, width=p.w(24))
-    p.rect(-20, 10, 32, 30, fill=GRAY, outline=DARK, width=1)
-    p.line([6, 10, 6, -4, -30, -4, -30, -30], fill=DARK, width=p.w(36))
-
-
-FURNITURE_DRAWERS = {"bed": _bed, "fridge": _fridge, "sofa": _sofa, "lamp": _lamp, "table": _table, "rug": _rug,
-                     "plant": _plant, "picture": _picture, "wall": _wall_swatch}
-
-
-def draw_furniture(canvas, item_id, x, y, scale=1.0, tags=(), look=None):
-    """Draw a furniture item at its anchor (x, y): bottom center, or center for rugs, pictures and paint."""
+def draw_furniture(canvas, item_id, x, y, scale=1.0, tags=()):
+    """A furniture item at its anchor (x, y): bottom center, or center for rugs, pictures and paint.
+    Painted pictures fill as much of the kind's box (FURNITURE_SIZE) as their shape allows."""
     item = FURNITURE_BY_ID[item_id]
-    p = Pen(canvas, x, y, scale, tags=tags)
-    if item["kind"] == "picture":
-        _picture(p, item["value"], look)
-    else:
-        FURNITURE_DRAWERS[item["kind"]](p, item["value"])
+    kind = item["kind"]
+    if kind == "wall":  # the room painted in this color
+        w = FURNITURE_SIZE["wall"][0] * scale
+        draw_sprite(canvas, "room_%s.jpg" % item_id.split("_", 1)[1], x, y, w, w * ROOM_H / ROOM_W, tags=tags)
+        return
+    bw, bh = FURNITURE_SIZE[kind]
+    w, h = SPRITE_SIZES[item_id]
+    k = min(bw / w, bh / h) * scale
+    draw_sprite(canvas, item_id + ".png", x, y, w * k, h * k, anchor="center" if kind in CENTERED_KINDS else "s",
+                tags=tags)
 
 
 def furniture_icon(canvas, item_id, size, look=None):
     """Draw an item centered in a size x size canvas."""
     kind = FURNITURE_BY_ID[item_id]["kind"]
     w, h = FURNITURE_SIZE[kind]
-    scale = min(0.8 * size / w, 0.8 * size / h, 1.0)
+    scale = min(0.92 * size / w, 0.92 * size / h, 1.0)
     y = size / 2 if kind in CENTERED_KINDS else size / 2 + h * scale / 2
-    draw_furniture(canvas, item_id, size / 2, y, scale, look=look)
+    draw_furniture(canvas, item_id, size / 2, y, scale)
 
 
 ROOM_W, ROOM_H = 860, 440
@@ -2602,19 +1817,8 @@ def draw_room(canvas, profile, stage, sleeping=False, highlight=None):
     home = profile["home"]
     look = profile["dragon"]
     c.delete("all")
-    wall = FURNITURE_BY_ID[home["wall"]]["value"]
-    c.create_rectangle(0, 0, ROOM_W, FLOOR_Y, fill=wall, outline="")
-    for x in range(30, ROOM_W, 60):
-        c.create_line(x, 0, x, FLOOR_Y, fill=darken(wall, 0.04), width=8)
-    c.create_rectangle(0, FLOOR_Y, ROOM_W, ROOM_H, fill="#DEB887", outline="")
-    for y in range(FLOOR_Y + 30, ROOM_H, 34):
-        c.create_line(0, y, ROOM_W, y, fill="#C8A26B", width=2)
-    c.create_rectangle(0, FLOOR_Y - 10, ROOM_W, FLOOR_Y, fill=darken(wall, 0.25), outline="")
-    wx, wy = 545, 105
-    c.create_rectangle(wx - 62, wy - 55, wx + 62, wy + 55, fill="#81ECEC", outline=WHITE, width=8)
-    c.create_line(wx, wy - 55, wx, wy + 55, fill=WHITE, width=6)
-    c.create_line(wx - 62, wy, wx + 62, wy, fill=WHITE, width=6)
-    c.create_oval(wx + 15, wy - 45, wx + 45, wy - 15, fill=YELLOW if not sleeping else "#FFF3B0", outline="")
+    room = "room_%s.jpg" % home["wall"].split("_", 1)[1]
+    draw_sprite(c, room, ROOM_W / 2, ROOM_H / 2, ROOM_W, ROOM_H, tags=("static",))
 
     order = ["picture_a", "picture_b", "lamp", "plant_a", "sofa", "fridge", "rug", "bed", "table", "plant_b"]
     positions = {slot: (kind, x, y) for slot, kind, x, y in HOME_SLOTS}
@@ -2622,7 +1826,7 @@ def draw_room(canvas, profile, stage, sleeping=False, highlight=None):
         kind, x, y = positions[slot]
         tags = ("front",) if slot in FRONT_SLOTS else ()
         if home[slot]:
-            draw_furniture(c, home[slot], x, y, tags=tags, look=look)
+            draw_furniture(c, home[slot], x, y, tags=tags + ("slot_" + slot,))
         else:
             x1, y1, x2, y2 = furniture_box(kind, x, y)
             c.create_rectangle(x1, y1, x2, y2, outline=GRAY, dash=(4, 6), width=2, tags=tags)
@@ -2635,83 +1839,21 @@ def draw_room(canvas, profile, stage, sleeping=False, highlight=None):
     if not sleeping:
         return
     bed_x, bed_y = positions["bed"][1:]
-    draw_dragon(c, stage, bed_x + 25, bed_y - (95 if home["bed"] else 38), look, room_dragon_scale(stage, True),
+    draw_dragon(c, stage, bed_x + 20, bed_y - (70 if home["bed"] else 38), look, room_dragon_scale(stage, True),
                 tags=("dragon",))
-    if home["bed"]:
-        _blanket(Pen(c, bed_x, bed_y, 1, tags=("dragon",)), FURNITURE_BY_ID[home["bed"]]["value"][1])
     for i, size in enumerate((14, 18, 24)):
         c.create_text(bed_x + 70 + i * 22, bed_y - 150 - i * 25, text="Z", font=font(size), fill=BLUE,
                       tags=("dragon", "zzz"))
 
 
-def _pet_cat(p):
-    fur, lw = "#F0932B", p.w(24)
-    p.line([-28, -20, -42, -32, -38, -52], fill=fur, width=p.w(66), smooth=True, capstyle="round")
-    for x in (-22, -10, 8, 18):
-        p.rect(x - 4, -16, x + 4, 0, fill=fur, outline=DARK, width=1)
-    p.oval(-32, -38, 24, -12, fill=fur, outline=DARK, width=lw)
-    for x in (-18, -8, 2):
-        p.line([x, -37, x + 4, -27], fill=darken(fur, 0.3), width=p.w(30))
-    p.poly([14, -50, 15, -68, 25, -56], fill=fur, outline=DARK, width=1)
-    p.poly([27, -57, 36, -68, 37, -50], fill=fur, outline=DARK, width=1)
-    p.circle(26, -46, 14, fill=fur, outline=DARK, width=lw)
-    for x in (21, 31):
-        p.circle(x, -48, 2.5, fill="#27AE60", outline=DARK, width=1)
-    p.poly([25, -42, 29, -42, 27, -39], fill=PINK, outline="")
-    for sy in (-41, -38):
-        p.line([31, -40, 44, sy - 2], fill=DARK, width=1)
-
-
-def _pet_dog(p):
-    fur, dark, lw = "#C68642", "#8D5524", p.w(24)
-    p.line([-28, -32, -40, -50], fill=fur, width=p.w(66), capstyle="round")
-    for x in (-22, -10, 10, 20):
-        p.rect(x - 4, -18, x + 4, 0, fill=fur, outline=DARK, width=1)
-    p.oval(-32, -42, 28, -14, fill=fur, outline=DARK, width=lw)
-    p.oval(-20, -40, -2, -26, fill=dark, outline="")
-    p.circle(28, -48, 15, fill=fur, outline=DARK, width=lw)
-    p.oval(34, -46, 50, -35, fill=lighten(fur, 0.35), outline=DARK, width=1)
-    p.circle(49, -43, 3, fill=DARK, outline="")
-    p.circle(31, -52, 2.5, fill=DARK, outline="")
-    p.oval(14, -60, 25, -34, fill=dark, outline=DARK, width=1)
-    p.line([14, -38, 22, -30], fill=RED, width=p.w(48))
-
-
-def _pet_rabbit(p):
-    fur, lw = "#F5F6FA", p.w(24)
-    p.oval(9, -82, 19, -48, fill=fur, outline=DARK, width=lw)
-    p.oval(12, -78, 16, -54, fill="#FFB8D1", outline="")
-    p.oval(19, -84, 29, -50, fill=fur, outline=DARK, width=lw)
-    p.oval(22, -80, 26, -56, fill="#FFB8D1", outline="")
-    p.oval(-28, -40, 18, -4, fill=fur, outline=DARK, width=lw)
-    p.circle(-28, -20, 7, fill=WHITE, outline=DARK, width=1)
-    p.oval(-22, -14, 4, 0, fill=fur, outline=DARK, width=1)
-    p.oval(10, -10, 24, 0, fill=fur, outline=DARK, width=1)
-    p.circle(20, -40, 13, fill=fur, outline=DARK, width=lw)
-    p.circle(24, -43, 2.5, fill=DARK, outline="")
-    p.circle(32, -38, 2.2, fill=PINK, outline="")
-
-
-def _pet_bird(p):
-    body, lw = "#74B9FF", p.w(24)
-    for x in (-4, 4):
-        p.line([x, 0, x, -10], fill=ORANGE, width=p.w(30))
-    p.poly([-14, -24, -34, -36, -30, -16], fill=darken(body, 0.25), outline=DARK, width=1)
-    p.oval(-20, -42, 18, -8, fill=body, outline=DARK, width=lw)
-    p.oval(-6, -20, 12, -12, fill=YELLOW, outline="")
-    p.oval(-14, -34, 6, -18, fill=darken(body, 0.25), outline=DARK, width=1)
-    p.circle(12, -44, 11, fill=body, outline=DARK, width=lw)
-    p.poly([21, -47, 32, -43, 21, -39], fill=ORANGE, outline=DARK, width=1)
-    p.circle(15, -47, 2.2, fill=DARK, outline="")
-    p.poly([6, -54, 10, -62, 13, -54], fill=RED, outline="")
-
-
-PET_DRAWERS = {"cat": _pet_cat, "dog": _pet_dog, "rabbit": _pet_rabbit, "bird": _pet_bird}
+PET_HEIGHT = 72  # pixels at scale 1
 
 
 def draw_pet(canvas, kind, x, y, scale=1.0, facing=1, tags=()):
-    """A pet standing on (x, y) (bottom center), about 70 x 60 pixels at scale 1. facing=1 looks right."""
-    PET_DRAWERS[kind](Pen(canvas, x, y, scale, facing, tags))
+    """A painted pet standing on (x, y) (bottom center), PET_HEIGHT pixels tall at scale 1. facing=1 looks right."""
+    w, h = SPRITE_SIZES["pet_" + kind]
+    k = PET_HEIGHT * scale / h
+    draw_sprite(canvas, "pet_%s.png" % kind, x, y, w * k, h * k, facing < 0, "s", tags)
 
 
 def pet_icon(canvas, kind, size):
@@ -2871,6 +2013,7 @@ class Mission:
         self.frame = 0
         self.q_start = time.time()
         self.particles = []
+        self.moves = []  # [tag, dx, dy, frames left, frames to wait, then]: smooth movements (see glide)
         self.rng = random.Random()
         app.bind_key("<KeyPress>", lambda e: self.keys.add(e.keysym))
         app.bind_key("<KeyRelease>", lambda e: self.keys.discard(e.keysym))
@@ -2880,8 +2023,12 @@ class Mission:
         self.app.later(FRAME_MS, self._loop)
 
     # --- to be implemented by missions ---
+    background = None  # the painted background picture in sprites/
+
     def draw_background(self):
-        pass
+        """The painted background, tagged "static" so the browser paints it once."""
+        if self.background:
+            draw_sprite(self.c, self.background, W / 2, H / 2, W, H, tags=("static",))
 
     def spawn(self, choices):
         pass
@@ -2947,6 +2094,17 @@ class Mission:
             return
         self.frame += 1
         self.step()
+        for move in list(self.moves):
+            tag, dx, dy, left, wait, then = move
+            if wait > 0:
+                move[4] -= 1
+                continue
+            self.c.move(tag, dx, dy)
+            move[3] -= 1
+            if move[3] <= 0:
+                self.moves.remove(move)
+                if then:
+                    then()
         for part in list(self.particles):
             item, dx, dy, life, gravity = part
             self.c.move(item, dx, dy)
@@ -2964,6 +2122,15 @@ class Mission:
             item = self.c.create_oval(x - size / 2, y - size / 2, x + size / 2, y + size / 2,
                                       fill=self.rng.choice(colors), outline="")
             self.particles.append([item, speed * math.cos(angle), speed * math.sin(angle) - 2, 30, 0.35])
+
+    def glide(self, tag, dx, dy, frames, wait=0, then=None):
+        """Move everything tagged `tag` by (dx, dy) over a few frames (after waiting `wait` frames)."""
+        self.moves.append([tag, dx / frames, dy / frames, frames, wait, then])
+
+    def hop(self, tag, height=14, frames=4):
+        """A little happy jump."""
+        self.glide(tag, 0, -height, frames)
+        self.glide(tag, 0, height, frames, wait=frames)
 
     def float_text(self, x, y, text, color):
         item = self.c.create_text(x, y, text=text, font=MESSAGE_FONT, fill=color)
@@ -2991,22 +2158,20 @@ class Invaders(Mission):
         self.chickens = []
         self.fleeing = False
         super().__init__(app, canvas, profile, on_pick)
+        self.bob = 0.0
         draw_dragon(self.c, self.stage, self.x, self.y, self.look, self.scale, tags=("dragon",))
         mx, _ = self._mouth()
         self.aim = self.c.create_line(mx, BANNER_H, mx, self.y - 40, fill=YELLOW, dash=(4, 8), width=2)
         self.c.bind("<Motion>", self._mouse)
         self.c.bind("<Button-1>", self._click)
 
+    background = "bg_night.jpg"
+
     def draw_background(self):
-        self.c.config(bg="#1B1B3A")
-        rng = random.Random(7)
-        for _ in range(70):
-            x, y, r = rng.randint(0, W), rng.randint(0, H), rng.choice((1, 1, 2))
-            self.c.create_oval(x - r, y - r, x + r, y + r, fill=WHITE, outline="")
-        self.c.create_oval(30, 20, 100, 90, fill="#FFF3B0", outline="")
-        self.c.create_oval(55, 15, 115, 75, fill="#1B1B3A", outline="")
+        self.c.config(bg="#2A1B5E")
+        super().draw_background()
         self.c.create_line(0, self.DANGER_Y + self.CHICKEN_R, W, self.DANGER_Y + self.CHICKEN_R,
-                           fill="#E17055", dash=(6, 10))
+                           fill="#FF7675", dash=(6, 10), width=2)
 
     def _mouth(self):
         return dragon_mouth(self.stage, self.x, self.y, self.scale)
@@ -3043,7 +2208,8 @@ class Invaders(Mission):
             draw_chicken(self.c, x, y, self.CHICKEN_R, tags)
             self.c.create_text(x, y + self.CHICKEN_R * 0.45, text=str(value), font=font(20),
                                fill=DARK, tags=tags)
-            self.chickens.append({"x": x, "y": y, "value": value, "tag": tag, "alive": True})
+            self.chickens.append({"x": x, "y": y, "value": value, "tag": tag, "alive": True,
+                                  "phase": self.rng.uniform(0, 2 * math.pi), "bob": 0.0})
 
     def step(self):
         dx = 0
@@ -3063,12 +2229,18 @@ class Invaders(Mission):
         if "space" in self.keys:
             self._shoot()
         self.cooldown = max(0, self.cooldown - 1)
+        bob = 2.0 * math.sin(self.frame / 9)  # breathing
+        self.c.move("dragon", 0, bob - self.bob)
+        self.bob = bob
 
         for shot in list(self.shots):
             ids, x, y = shot
             for item in ids:
                 self.c.move(item, 0, -13)
             shot[2] -= 13
+            spark = self.c.create_oval(x - 4, shot[2] + 8, x + 4, shot[2] + 16,
+                                       fill=self.rng.choice((YELLOW, ORANGE, "#FF7675")), outline="")
+            self.particles.append([spark, self.rng.uniform(-0.8, 0.8), 1.5, 7, 0])
             hit = None
             for ch in self.chickens:
                 if ch["alive"] and math.hypot(ch["x"] - x, ch["y"] - shot[2]) < self.CHICKEN_R + 8:
@@ -3080,15 +2252,17 @@ class Invaders(Mission):
             if hit and self.active:
                 hit["alive"] = False
                 self.c.delete(hit["tag"])
-                self.burst(hit["x"], hit["y"], [WHITE, LIGHT_GRAY, YELLOW], count=24)
+                self.burst(hit["x"], hit["y"], [WHITE, WHITE, LIGHT_GRAY, YELLOW, ORANGE], count=34, size=8)
                 self.pick(hit["value"])
 
         if self.fleeing:
             self.c.move("chicken", 0, -9)
         elif self.active:
             sway = 2.2 * math.cos(self.frame / 25)
-            self.c.move("chicken", sway, self.DESCENT)
-            for ch in self.chickens:
+            for ch in self.chickens:  # each hen flaps up and down a little on its own
+                bob = 5 * math.sin(self.frame / 6 + ch["phase"])
+                self.c.move(ch["tag"], sway, self.DESCENT + bob - ch["bob"])
+                ch["bob"] = bob
                 ch["x"] += sway
                 ch["y"] += self.DESCENT
             if any(ch["alive"] and ch["y"] > self.DANGER_Y for ch in self.chickens):
@@ -3098,6 +2272,7 @@ class Invaders(Mission):
     def reveal(self, result, picked):
         if result["correct"]:
             self.fleeing = True
+            self.hop("dragon", 16)
             self.float_text(W / 2, H / 2, result["message"], GREEN)
             return
         for ch in self.chickens:
@@ -3116,6 +2291,7 @@ class Feast(Mission):
 
     def __init__(self, app, canvas, profile, on_pick):
         self.x, self.y = W / 2, H - 80
+        self.walk_hop = 0.0
         self.facing = 1
         self.target = None
         self.goal = None  # the food the player clicked; only it is eaten on the way there
@@ -3124,99 +2300,19 @@ class Feast(Mission):
         self._draw_dragon()
         self.c.bind("<Button-1>", self._click)
 
+    background = "bg_garden.jpg"
+
     def draw_background(self):
-        """A sunny garden: sky, trees and a hedge behind a white fence, a striped lawn, a pond and flower beds.
-        Tagged "static" so the browser paints it once."""
-        c, rng, st = self.c, random.Random(3), ("static",)
-        c.config(bg="#7CC35A")
-        c.create_rectangle(0, 0, W, 120, fill="#BFE6FF", outline="", tags=st)
-        c.create_rectangle(0, 0, W, 40, fill="#A9DBFB", outline="", tags=st)
-        for cx, cy, s in ((90, 30, 1.0), (700, 22, 0.8), (380, 45, 0.6)):
-            for dx, dy, r in ((-26, 4, 16), (0, -4, 22), (26, 4, 16), (8, 8, 18)):
-                c.create_oval(cx + (dx - r) * s, cy + (dy - r) * s, cx + (dx + r) * s, cy + (dy + r) * s,
-                              fill=WHITE, outline="", tags=st)
-        for x in range(-30, W + 40, 46):  # far hedge and trees
-            r = rng.randint(30, 42)
-            y = 108 - rng.randint(0, 14)
-            c.create_oval(x - r, y - r, x + r, y + r, fill="#3E8E41", outline="", tags=st)
-            c.create_oval(x - r + 8, y - r + 6, x + r - 16, y + r - 22, fill="#4FA34F", outline="", tags=st)
-        for tx, ty, tr in ((40, 70, 52), (300, 62, 44), (560, 66, 48), (790, 60, 50)):
-            c.create_rectangle(tx - 7, ty + 10, tx + 7, ty + 70, fill="#7A5232", outline="", tags=st)
-            for dx, dy, r, color in ((-18, 6, tr * 0.7, "#2F7D32"), (20, 4, tr * 0.7, "#2F7D32"),
-                                     (0, -14, tr * 0.8, "#388E3C"), (-8, -22, tr * 0.5, "#4CAF50"),
-                                     (12, -6, tr * 0.4, "#5CB85C")):
-                c.create_oval(tx + dx - r, ty + dy - r, tx + dx + r, ty + dy + r, fill=color, outline="", tags=st)
-        c.create_rectangle(0, 128, W, H, fill="#7CC35A", outline="", tags=st)
-        y, band = 128, 18
-        stripe = False
-        while y < H:  # mowed stripes, wider toward the front
-            if stripe:
-                c.create_rectangle(0, y, W, y + band, fill="#88CC66", outline="", tags=st)
-            y, band, stripe = y + band, band + 7, not stripe
-        for x in range(4, W, 22):  # white picket fence
-            c.create_polygon(x, 112, x + 7, 104, x + 14, 112, x + 14, 146, x, 146, fill="#FDFDFD",
-                             outline="#C9CED3", tags=st)
-        for ry in (118, 136):
-            c.create_rectangle(0, ry, W, ry + 5, fill="#F1F3F5", outline="#C9CED3", tags=st)
-        c.create_rectangle(0, 146, W, 152, fill="#5E9E45", outline="", tags=st)
-        px, py = 690, 205  # pond with lily pads
-        c.create_oval(px - 88, py - 34, px + 88, py + 34, fill="#9C8F7A", outline="", tags=st)
-        c.create_oval(px - 80, py - 28, px + 80, py + 28, fill="#4FA3D9", outline="", tags=st)
-        c.create_oval(px - 70, py - 22, px + 40, py + 10, fill="#7CC4EE", outline="", tags=st)
-        for lx, ly in ((px - 40, py + 6), (px + 30, py - 8), (px + 52, py + 10)):
-            c.create_arc(lx - 14, ly - 8, lx + 14, ly + 8, start=30, extent=320, fill="#3E9B3A", outline="#2E7D32",
-                         tags=st)
-        c.create_oval(px + 24, py - 14, px + 36, py - 4, fill="#F8BBD0", outline="#E091AE", tags=st)
-        for sx, sy in ((px - 100, py + 10), (px - 92, py - 20), (px + 95, py - 8)):
-            c.create_oval(sx - 12, sy - 8, sx + 12, sy + 8, fill="#B0A99C", outline="#8E877A", tags=st)
-        stones = [(420, H - 12), (395, H - 52), (410, H - 92), (450, H - 128), (495, H - 158), (540, H - 190),
-                  (585, H - 222)]
-        for sx, sy in stones:  # stepping stones toward the pond
-            c.create_oval(sx - 24, sy - 10, sx + 24, sy + 12, fill="#8E877A", outline="", tags=st)
-            c.create_oval(sx - 24, sy - 13, sx + 24, sy + 9, fill="#C9C2B6", outline="", tags=st)
-            c.create_oval(sx - 14, sy - 10, sx + 4, sy - 3, fill="#DDD8CE", outline="", tags=st)
-        for _ in range(70):  # grass tufts
-            x, y = rng.randint(0, W), rng.randint(160, H)
-            shade = rng.choice(["#5FA544", "#6DB34F", "#9AD77A"])
-            c.create_line(x - 4, y, x - 2, y - 7, x, y, x + 2, y - 9, x + 4, y, fill=shade, width=2, tags=st)
-
-        def bed(x1, y1, x2, y2, n):
-            c.create_oval(x1, y1 + 4, x2, y2 + 4, fill="#4E3523", outline="", tags=st)
-            c.create_oval(x1, y1, x2, y2, fill="#6D4A30", outline="", tags=st)
-            for _ in range(n):
-                fx = rng.uniform(x1 + 14, x2 - 14)
-                fy = rng.uniform(y1 + 8, y2 - 6)
-                c.create_line(fx, fy, fx, fy - 18, fill="#3E8E41", width=2, tags=st)
-                c.create_polygon(fx, fy - 6, fx - 7, fy - 14, fx - 1, fy - 10, fill="#4CAF50", outline="", tags=st)
-                kind = rng.random()
-                if kind < 0.55:  # tulip
-                    color = rng.choice(["#E53935", "#FDD835", "#EC407A", "#FF7043", "#AB47BC"])
-                    c.create_polygon(fx - 6, fy - 30, fx - 3, fy - 25, fx, fy - 31, fx + 3, fy - 25, fx + 6, fy - 30,
-                                     fx + 6, fy - 20, fx, fy - 16, fx - 6, fy - 20, fill=color,
-                                     outline=darken(color, 0.25), smooth=True, tags=st)
-                else:  # daisy
-                    for k in range(6):
-                        a = k * math.pi / 3
-                        ex, ey = fx + 5 * math.cos(a), fy - 22 + 5 * math.sin(a)
-                        c.create_oval(ex - 4, ey - 4, ex + 4, ey + 4, fill=WHITE, outline="#E0E0E0", tags=st)
-                    c.create_oval(fx - 3, fy - 25, fx + 3, fy - 19, fill="#FBC02D", outline="", tags=st)
-
-        bed(-40, H - 70, 170, H + 30, 14)
-        bed(W - 150, H - 62, W + 40, H + 30, 11)
-        bed(-30, 150, 90, 200, 6)
-        for bx, by, color in ((250, 190, "#FFB74D"), (150, 330, "#BA68C8"), (610, 330, "#4FC3F7")):  # butterflies
-            for dx in (-1, 1):
-                c.create_oval(bx + dx * 2, by - 8, bx + dx * 13, by + 2, fill=color, outline=darken(color, 0.3),
-                              tags=st)
-                c.create_oval(bx + dx * 2, by, bx + dx * 9, by + 9, fill=lighten(color, 0.3),
-                              outline=darken(color, 0.3), tags=st)
-            c.create_line(bx, by - 7, bx, by + 7, fill=DARK, width=2, tags=st)
+        self.c.config(bg="#7CC35A")
+        super().draw_background()
 
     def _draw_dragon(self):
         self.c.delete("dragon")
-        draw_dragon(self.c, self.stage, self.x, self.y, self.look, self.scale, self.facing, tags=("dragon",))
+        self.moves = [m for m in self.moves if m[0] != "dragon"]
+        y = self.y + self.walk_hop
+        draw_dragon(self.c, self.stage, self.x, y, self.look, self.scale, self.facing, tags=("dragon",))
         self.c.tag_raise("banner")
-        self.drawn_at = (self.x, self.y)
+        self.drawn_at = (self.x, y)
 
     def _mouth(self):
         return dragon_mouth(self.stage, self.x, self.y, self.scale, self.facing)
@@ -3269,10 +2365,15 @@ class Feast(Mission):
             draw_food(self.c, kinds[i], x, y, self.FOOD_R, tags)
             self.c.create_oval(x - 26, y + 34, x + 26, y + 62, fill=WHITE, outline=DARK, width=2, tags=tags)
             self.c.create_text(x, y + 48, text=str(value), font=font(17), fill=DARK, tags=tags)
-            self.foods.append({"x": x, "y": y, "value": value, "tag": tag, "kind": kinds[i]})
+            self.foods.append({"x": x, "y": y, "value": value, "tag": tag, "kind": kinds[i],
+                               "phase": self.rng.uniform(0, 2 * math.pi), "bob": 0.0})
         self.c.tag_raise("dragon")
 
     def step(self):
+        for food in self.foods:  # the foods float up and down a little
+            bob = 3 * math.sin(self.frame / 10 + food["phase"])
+            self.c.move(food["tag"], 0, bob - food["bob"])
+            food["bob"] = bob
         dx = dy = 0
         for key, (kx, ky) in (("Left", (-1, 0)), ("Right", (1, 0)), ("Up", (0, -1)), ("Down", (0, 1))):
             if key in self.keys:
@@ -3285,10 +2386,8 @@ class Feast(Mission):
                 self.target = None
             else:
                 dx, dy = tx / dist * (self.SPEED + 1), ty / dist * (self.SPEED + 1)
-        if not dx and not dy:
-            if self.active:
-                self._eat_touched()
-            return
+        walking = bool(dx or dy)
+        self.walk_hop = -abs(math.sin(self.frame * 0.4)) * 7 if walking else 0.0
         self.x = max(70, min(W - 70, self.x + dx))
         self.y = max(BANNER_H + 60, min(H - 45, self.y + dy))
         facing = 1 if dx > 0 else -1 if dx < 0 else self.facing
@@ -3296,14 +2395,16 @@ class Feast(Mission):
             self.facing = facing
             self._draw_dragon()
         else:
-            self.c.move("dragon", self.x - self.drawn_at[0], self.y - self.drawn_at[1])
-            self.drawn_at = (self.x, self.y)
+            y = self.y + self.walk_hop
+            self.c.move("dragon", self.x - self.drawn_at[0], y - self.drawn_at[1])
+            self.drawn_at = (self.x, y)
         if self.active:
             self._eat_touched()
 
     def reveal(self, result, picked):
         mx, my = self._mouth()
         if result["correct"]:
+            self.hop("dragon", 18)
             self.float_text(mx, my - 40, "יאמי! " + result["message"], PURPLE)
             for i in range(5):
                 hx = mx + self.rng.randint(-40, 40)
@@ -3344,6 +2445,9 @@ class Pizza(Mission):
         self.buttons = []
         super().__init__(app, canvas, profile, on_pick)
         draw_dragon(self.c, self.stage, 700, 250, self.look, self.scale * 1.15, -1, ("dragon",), hat="chef")
+        # Light panels keep the texts readable on the painted kitchen.
+        round_rect(self.c, W - 158, 5, W - 8, 72, 14, fill="#FFF8EC", outline="#E0C9A6", width=2)
+        round_rect(self.c, 232, BANNER_H + 5, W - 10, BANNER_H + 40, 14, fill="#FFF8EC", outline="#E0C9A6", width=2)
         self.c.create_text(W - 85, 22, text="קופת הפיצה", font=font(14), fill=DARK)
         self.c.create_oval(W - 150, 38, W - 124, 64, fill=YELLOW, outline=ORANGE, width=3)
         self.cash_text = self.c.create_text(W - 70, 51, text="", font=font(24), fill=ORANGE)
@@ -3351,30 +2455,14 @@ class Pizza(Mission):
                                            width=520, justify="center")
         self._draw_pizza()
 
+    background = "bg_kitchen.jpg"
+    BOARD_R = 133
+
     def draw_background(self):
-        """A pizzeria kitchen: white tiles, a wooden counter and a round wooden pizza board ("static")."""
-        c, st = self.c, ("static",)
-        c.config(bg="#F4EFE8")
-        for row, y in enumerate(range(0, H - 150, 26)):
-            for x in range(-30 * (row % 2), W, 60):
-                c.create_rectangle(x + 1, y + 1, x + 59, y + 25, fill="#FBF8F3", outline="#DED6CA", tags=st)
-        c.create_rectangle(0, H - 160, W, H - 150, fill="#7A4A25", outline="", tags=st)
-        c.create_rectangle(0, H - 150, W, H, fill="#B5793F", outline="", tags=st)
-        c.create_rectangle(0, H - 150, W, H - 140, fill="#D49A5C", outline="", tags=st)
-        for x in range(0, W, 70):
-            c.create_line(x, H - 140, x, H, fill="#9C6533", width=2, tags=st)
-        rng = random.Random(5)
-        for _ in range(24):
-            x, y = rng.randint(0, W), rng.randint(H - 135, H - 5)
-            c.create_line(x, y, x + rng.randint(20, 50), y + rng.randint(-2, 2), fill="#A56C37", tags=st)
-        bx, by, br = self.PIZZA_X, self.PIZZA_Y, 133
-        c.create_oval(bx - br + 8, by - br + 14, bx + br + 8, by + br + 14, fill="#B8A794", outline="", tags=st)
-        c.create_oval(bx - br, by - br, bx + br, by + br, fill="#C98E54", outline="#8B5A2B", width=3, tags=st)
-        c.create_oval(bx - br + 6, by - br + 6, bx + br - 6, by + br - 6, fill="#DDA868", outline="", tags=st)
-        for k in range(1, 5):
-            r = br - 6 - k * 24
-            c.create_arc(bx - r, by - r, bx + r, by + r, start=20 * k, extent=200, style="arc", outline="#CF985A",
-                         width=2, tags=st)
+        self.c.config(bg="#F4E3C8")
+        super().draw_background()
+        side = 2 * self.BOARD_R / 0.94
+        draw_sprite(self.c, "board.png", self.PIZZA_X, self.PIZZA_Y + 4, side, side, tags=("static",))
 
     def _update_cash(self):
         self.c.itemconfig(self.cash_text, text=str(self.kitchen.cash))
@@ -3410,9 +2498,22 @@ class Pizza(Mission):
         c.create_text((x1 + x2) / 2, y2 - 18, text="הלקוח שילם: %d" % k.price, font=font(16),
                       fill=BLUE, tags="order")
 
-    def _draw_pizza(self):
+    def _draw_pizza(self, drop=False):
+        """The pizza; with drop, the topping just bought falls onto it (sauce and cheese splash)."""
         self.c.delete("pizza")
-        draw_pizza(self.c, self.PIZZA_X, self.PIZZA_Y, self.PIZZA_R, self.kitchen.bought, ("pizza",))
+        drop_tag = "drop%d_%d" % (self.kitchen.order_number, len(self.kitchen.bought))  # its own tag per drop
+        draw_pizza(self.c, self.PIZZA_X, self.PIZZA_Y, self.PIZZA_R, self.kitchen.bought, ("pizza",), (drop_tag,))
+        self.c.tag_raise("banner")
+        if not drop:
+            return
+        kind = self.kitchen.bought[-1][0]
+        if kind in TOPPING_SIZE:
+            self.c.move(drop_tag, 0, -70)
+            self.glide(drop_tag, 0, 70, 8)
+        else:
+            colors = {"tomato_sauce": ["#C8341F", "#E74C3C"], "cream_sauce": ["#FFF8E7", "#F3E5C6"]}.get(
+                kind, ["#FBE3A0", "#F9D65C", WHITE])
+            self.burst(self.PIZZA_X, self.PIZZA_Y, colors, count=26, size=9)
 
     def next_question(self, rnd):
         k = self.kitchen
@@ -3471,7 +2572,8 @@ class Pizza(Mission):
                                             outline=GREEN, width=6, tags="choice")
             return
         cost = k.buy()
-        self._draw_pizza()
+        self._draw_pizza(drop=True)
+        self.hop("dragon", 10)
         self._draw_order()
         self._update_cash()
         self.float_text(W - 70, 90, "-%d" % cost, RED)
@@ -3631,6 +2733,10 @@ class ZoomCanvas(tk.Canvas):
     def create_text(self, *args, **kw):
         return self._zoomed("text", args, kw)
 
+    def create_image(self, *args, **kw):
+        """Only the position: pictures are made at the zoomed size (see draw_dragon)."""
+        return self._zoomed("image", args, kw)
+
     def move(self, tag_or_id, dx, dy):
         super().move(tag_or_id, dx * self.zoom, dy * self.zoom)
 
@@ -3640,7 +2746,7 @@ def dragon_canvas(parent, profile, size, stage=None, look=None, bg=None):
     canvas = tk.Canvas(parent, width=size, height=size, bg=bg or parent["bg"], highlightthickness=0)
     if stage is None:
         stage = rank_stage(profile)
-    draw_dragon(canvas, stage, size / 2, size / 2, look or profile["dragon"], size / 200)
+    draw_dragon(canvas, stage, size / 2, size / 2, look or profile["dragon"], size / 200, tags=("dragon",))
     return canvas
 
 
@@ -3770,6 +2876,54 @@ class App(tk.Tk):
 
         job = self.after(ms, run)
         self._jobs.add(job)
+
+    # ---------- little animations on any canvas ----------
+    def glide(self, canvas, tag, dx, dy, frames, then=None, ms=30):
+        """Move everything tagged `tag` by (dx, dy) over a few frames."""
+        def step(left):
+            if not canvas.winfo_exists():
+                return
+            canvas.move(tag, dx / frames, dy / frames)
+            if left > 1:
+                self.later(ms, lambda: step(left - 1))
+            elif then:
+                then()
+        step(frames)
+
+    def hop(self, canvas, tag, height=12, frames=4):
+        """A happy little jump."""
+        self.glide(canvas, tag, 0, -height, frames, lambda: self.glide(canvas, tag, 0, height, frames))
+
+    def breathe(self, canvas, tag="dragon", frame=0, offset=0.0):
+        """Move `tag` gently up and down while the canvas is shown."""
+        if not canvas.winfo_exists():
+            return
+        bob = 2.2 * math.sin(frame / 7)
+        canvas.move(tag, 0, bob - offset)
+        self.later(60, lambda: self.breathe(canvas, tag, frame + 1, bob))
+
+    def sparkle(self, canvas, x, y, count=10, spread=60):
+        """Little stars that pop out around (x, y) and fade away."""
+        stars = []
+        for _ in range(count):
+            a = random.uniform(0, 2 * math.pi)
+            d = random.uniform(0.3, 1.0) * spread
+            r = random.uniform(4, 9)
+            color = random.choice((YELLOW, "#FFF3B0", WHITE, PINK, "#A29BFE"))
+            item = draw_star(canvas, x + 0.25 * d * math.cos(a), y + 0.25 * d * math.sin(a), r, color, 1, ("sparkle",))
+            stars.append((item, 0.75 * d * math.cos(a) / 10, 0.75 * d * math.sin(a) / 10))
+
+        def step(left):
+            if not canvas.winfo_exists():
+                return
+            for item, dx, dy in stars:
+                canvas.move(item, dx, dy - 0.6)
+            if left > 1:
+                self.later(40, lambda: step(left - 1))
+            else:
+                for item, _dx, _dy in stars:
+                    canvas.delete(item)
+        step(14)
 
     def bind_key(self, sequence, handler):
         """Window-wide key binding that is removed automatically when the screen changes."""
@@ -4123,18 +3277,17 @@ class App(tk.Tk):
         stage = max(1, rank_stage(self.profile))
         look = self.profile["dragon"]
         scale = 20 / dragon_unit(stage)
+        background = MISSION_CLASSES[mission].background
+        draw_sprite(c, background, 115, 170, 170 * W / H, 170, anchor="s")  # the game's own background, cut
         if mission == MISSION_FEAST:
-            c.config(bg="#B8E994")
-            for kind, x, y in (("cake", 50, 45), ("apple", 180, 40), ("donut", 190, 120)):
+            for kind, x, y in (("cake", 50, 50), ("apple", 180, 45), ("donut", 190, 120)):
                 draw_food(c, kind, x, y, 22)
             draw_dragon(c, stage, 90, 120, look, scale)
         elif mission == MISSION_INVADERS:
-            c.config(bg="#1B1B3A")
             for x in (45, 115, 185):
-                draw_chicken(c, x, 45, 22)
+                draw_chicken(c, x, 40, 22)
             draw_dragon(c, stage, 110, 135, look, scale)
         else:
-            c.config(bg="#FCE4C4")
             draw_pizza(c, 75, 95, 60, [("tomato_sauce", 1), ("cheese", 4), ("olives", 6), ("basil", 4)])
             draw_dragon(c, stage, 175, 105, look, scale, -1, hat="chef")
 
@@ -4362,14 +3515,19 @@ class App(tk.Tk):
         step()
 
     # ---------- shop ----------
-    def show_shop(self, category="color", preview_id=None):
+    def show_shop(self, category="color", preview_id=None, celebrate=False):
         p = self.profile
         stage = max(1, rank_stage(p))
         side, main = self.page("החנות של הדרקון", "#00A8A8", width=190)
         look = dict(p["dragon"])
         if preview_id:
             look[ITEM_BY_ID[preview_id]["category"]] = preview_id
-        dragon_canvas(side, p, 170, stage=stage, look=look, bg=WHITE).pack(pady=(4, 0))
+        preview = dragon_canvas(side, p, 170, stage=stage, look=look, bg=WHITE)
+        preview.pack(pady=(4, 0))
+        self.breathe(preview)
+        if preview_id or celebrate:
+            self.sparkle(preview, 85, 85, count=14 if celebrate else 8, spread=75)
+            self.hop(preview, "dragon", 10)
         about = tk.Frame(side, bg=BG)
         about.pack()
         label(about, "%d מטבעות" % p["coins"], 18, ORANGE).pack(pady=2)
@@ -4420,22 +3578,29 @@ class App(tk.Tk):
             caption, color = "שלך", BLUE
         else:
             caption, color = "%d מטבעות" % item["price"], ORANGE if status == "ok" else RED
-        return item_tile(parent, lambda c: draw_dragon(c, stage, 50, 50, look, 100 / 200),
-                         [(item["title"], 13, DARK), (caption, 12, color)], border,
+        if item["category"] in ("hat", "face", "neck") and item["value"] != "none":
+            def draw(c):  # the item itself is easier to see than a small dragon wearing it
+                w, h = SPRITE_SIZES[item["id"]]
+                draw_accessory(c, item["id"], 50, 50, 78 * min(1.0, w / h))
+        else:
+            def draw(c):
+                draw_dragon(c, stage, 50, 50, look, 100 / 200)
+        return item_tile(parent, draw, [(item["title"], 13, DARK), (caption, 12, color)], border,
                          lambda: self.shop_click(item["id"]), size=100)
 
     def shop_click(self, item_id):
         category = ITEM_BY_ID[item_id]["category"]
         if equip(self.profile, item_id):
             self.save()
-            self.show_shop(category)
+            self.show_shop(category, celebrate=True)
         else:
             self.show_shop(category, preview_id=item_id)
 
     def buy_item(self, item_id, category):
-        if buy(self.profile, item_id):
+        bought = buy(self.profile, item_id)
+        if bought:
             self.save()
-        self.show_shop(category)
+        self.show_shop(category, celebrate=bought)
 
     # ---------- the dragon's home ----------
     def pager(self, parent, page, count, per_page, go):
@@ -4451,7 +3616,7 @@ class App(tk.Tk):
             side="right")
         return row
 
-    def show_home(self, slot=None, message=None, page=None):
+    def show_home(self, slot=None, message=None, page=None, placed=False):
         p = self.profile
         if update_vitals(p):
             self.sleeping = True
@@ -4463,6 +3628,14 @@ class App(tk.Tk):
         canvas.pack()
         draw_room(canvas, p, rank_stage(p), self.sleeping, highlight=slot)
         canvas.bind("<Button-1>", lambda e: self._home_click(canvas, e))
+        if placed and slot and p["home"][slot]:  # what was just put there drops in with sparkles
+            kind, x, y = next((k, x, y) for s, k, x, y in HOME_SLOTS if s == slot) if slot != "wall" else \
+                ("wall", ROOM_W / 2, FLOOR_Y / 2)
+            x1, y1, x2, y2 = furniture_box(kind, x, y) if slot != "wall" else (0, 0, ROOM_W, FLOOR_Y)
+            if slot != "wall":
+                canvas.move("slot_" + slot, 0, -50)
+                self.glide(canvas, "slot_" + slot, 0, 50, 7, then=lambda: self.hop(canvas, "slot_" + slot, 8))
+            self.sparkle(canvas, (x1 + x2) / 2, (y1 + y2) / 2, count=14, spread=max(x2 - x1, y2 - y1) * 0.7)
         if self.sleeping:
             self._snore(canvas, True)
         walkers = self._home_walkers()
@@ -4579,7 +3752,7 @@ class App(tk.Tk):
             else:
                 message = "חסרים עוד %d מטבעות - משחקים עוד סיבוב ואוספים!" % (item["price"] - p["coins"])
         self.save()
-        self.show_home(slot, message, page)
+        self.show_home(slot, message, page, placed=item_id is not None and p["home"][slot] == item_id)
 
     def ask_to_buy_furniture(self, item_id, action):
         """Furniture the player already owns is just placed; new furniture asks first."""
