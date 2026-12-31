@@ -396,5 +396,15 @@ class WheelAndPetTests(unittest.TestCase):
             logic.update_vitals(p, now=10 * 3600.0, today=self.day)
         self.assertGreater(happy["vitals"]["fun"], lonely["vitals"]["fun"])
 
+    def test_summary_splits_open_and_fixed_mistakes(self):
+        p = logic.new_profile("a")
+        p["facts"] = {"3x7": {"box": 0, "right": 1, "wrong": 2}, "6x8": {"box": 3, "right": 4, "wrong": 1},
+                      "2x2": {"box": 4, "right": 5, "wrong": 0}}
+        p["total_correct"], p["total_answered"] = 3, 4
+        s = logic.profile_summary(p)
+        self.assertEqual(s["open_mistakes"], [logic.Question("mul", 3, 7).text()])
+        self.assertEqual(s["fixed_mistakes"], [logic.Question("mul", 6, 8).text()])
+        self.assertEqual((s["accuracy"], s["mastered"]), (75, 2))
+
 if __name__ == "__main__":
     unittest.main()

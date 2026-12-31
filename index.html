@@ -29,6 +29,50 @@
   #loading .dragon { font-size: 90px; animation: bob 1s ease-in-out infinite alternate; }
   #loading .sub { color: #636e72; font-size: 17px; font-weight: normal; max-width: 90vw; }
   @keyframes bob { from { transform: translateY(-8px); } to { transform: translateY(8px); } }
+  /* sign-in screens and dashboards (cloud.js) */
+  #cloud { position: fixed; inset: 0; overflow: auto; display: none; z-index: 10; background: #FFF6E0;
+           direction: rtl; touch-action: auto; -webkit-user-select: text; user-select: text; color: #2D3436; }
+  #cloud .card { max-width: 380px; margin: 4vh auto; background: #fff; border-radius: 22px; padding: 22px 26px;
+                 box-shadow: 0 8px 24px rgba(108, 92, 231, .18); text-align: center; }
+  #cloud .logo { font-size: 64px; line-height: 1; }
+  #cloud h1 { color: #6C5CE7; margin: 6px 0 14px; font-size: 28px; }
+  #cloud h2 { color: #6C5CE7; margin: 18px 0 8px; font-size: 21px; }
+  #cloud h3 { margin: 14px 0 6px; font-size: 17px; }
+  #cloud .field { display: block; text-align: right; margin: 8px 0; font-weight: bold; font-size: 15px; }
+  #cloud .field span { display: block; margin-bottom: 3px; }
+  #cloud input { width: 100%; box-sizing: border-box; font-size: 18px; padding: 9px 11px; border-radius: 10px;
+                 border: 2px solid #c9c1f5; outline: none; }
+  #cloud input:focus { border-color: #6C5CE7; }
+  #cloud .btn { font: bold 16px Arial, sans-serif; padding: 9px 16px; margin: 4px; border-radius: 12px; border: none;
+                background: #DFE6E9; color: #2D3436; cursor: pointer; }
+  #cloud .btn.primary { background: #6C5CE7; color: #fff; }
+  #cloud .btn.danger { background: #FFE0DB; color: #C0392B; }
+  #cloud .btn:disabled { opacity: .55; cursor: wait; }
+  #cloud .card .btn { display: block; width: 100%; margin: 8px 0; font-size: 18px; padding: 11px; }
+  #cloud .msg { border-radius: 10px; padding: 9px 12px; margin: 8px 0; font-size: 15px; background: #EAF4FF; }
+  #cloud .msg.error { background: #FFE0DB; color: #A93226; }
+  #cloud .msg.ok { background: #DFF7EC; color: #1E8449; font-weight: bold; }
+  #cloud .or { color: #95A5A6; margin: 6px 0; }
+  #cloud .small { color: #636E72; font-size: 14px; }
+  #cloud .link { color: #0984E3; font-size: 14px; }
+  #cloud .dash { padding: 14px 18px 40px; max-width: 1400px; margin: 0 auto; }
+  #cloud .topbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+  #cloud .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 8px 0; }
+  #cloud .row .field { margin: 0; min-width: 150px; }
+  #cloud .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+  #cloud .tablewrap { overflow-x: auto; background: #fff; border-radius: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.06); }
+  #cloud table { border-collapse: collapse; width: 100%; font-size: 14px; white-space: nowrap; }
+  #cloud th { background: #6C5CE7; color: #fff; padding: 8px; position: sticky; top: 0; }
+  #cloud td { padding: 6px 8px; border-bottom: 1px solid #EEE; text-align: center; }
+  #cloud tr.off td { color: #A0A0A0; }
+  #cloud td.actions .btn { font-size: 13px; padding: 5px 9px; margin: 1px; }
+  #cloud .details { background: #fff; border-radius: 14px; padding: 6px 16px 16px; margin-top: 14px;
+                    box-shadow: 0 4px 14px rgba(0,0,0,.06); }
+  #cloud .grid { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  #cloud .totals { margin: 6px 0 10px; font-size: 16px; }
+  #cloud .chips span { display: inline-block; background: #F1EEFF; border-radius: 8px; padding: 3px 8px; margin: 3px;
+                       direction: ltr; unicode-bidi: isolate; }
+  #cloud .stars { margin: 0; padding-inline-start: 20px; columns: 2; }
   #fullscreen { position: fixed; top: 6px; left: 6px; z-index: 5; width: 38px; height: 38px; border-radius: 10px;
                 border: none; background: rgba(108, 92, 231, .75); color: #fff; font-size: 22px; display: none; }
 </style>
@@ -40,6 +84,7 @@
   <div class="sub" id="substatus">בפעם הראשונה זה לוקח כמה שניות</div>
 </div>
 <div id="tkroot"></div>
+<div id="cloud"></div>
 <button id="fullscreen" title="מסך מלא">⛶</button>
 
 <script src="https://cdn.jsdelivr.net/pyodide/v0.29.5/full/pyodide.js"></script>
@@ -476,19 +521,32 @@ function setStatus(text, sub) {
   if (sub !== undefined) document.getElementById("substatus").textContent = sub;
 }
 
-async function main() {
+// Python and the game files load in the background while the player signs in (cloud.js).
+async function loadEngine() {
+  const pyodide = await loadPyodide();
+  window.pyodide = pyodide;
+  const files = ["tkweb.py", "sprite_sizes.py", "dragon_game.py"];
+  const texts = await Promise.all(files.map(f => fetch(f, { cache: "no-cache" }).then(r => {
+    if (!r.ok) throw new Error(f + ": " + r.status);
+    return r.text();
+  })));
+  files.forEach((f, i) => pyodide.FS.writeFile("/home/pyodide/" + f, texts[i]));
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  return pyodide;
+}
+
+const engine = loadEngine();
+
+// account: {name, save, onSave(saveJson, summaryJson), signOut()} from cloud.js, or null to play only on this
+// device (all the players of the device, saved in localStorage) if the online part couldn't load.
+async function startGame(account) {
+  document.getElementById("loading").style.display = "flex";
   try {
-    const pyodide = await loadPyodide();
-    window.pyodide = pyodide;
+    const pyodide = await engine;
     setStatus("עוד רגע...");
-    const files = ["tkweb.py", "sprite_sizes.py", "dragon_game.py"];
-    const texts = await Promise.all(files.map(f => fetch(f, { cache: "no-cache" }).then(r => {
-      if (!r.ok) throw new Error(f + ": " + r.status);
-      return r.text();
-    })));
-    files.forEach((f, i) => pyodide.FS.writeFile("/home/pyodide/" + f, texts[i]));
-    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    pyodide.globals.set("ACCOUNT_JS", account);
     pyodide.runPython(`
+import json
 import sys
 sys.path.insert(0, "/home/pyodide")
 import js
@@ -497,23 +555,44 @@ tkweb.install()
 import dragon_game as game
 
 SAVE_KEY = "dragon_game_save"
-saved = js.localStorage.getItem(SAVE_KEY)
-if saved:
-    with open(game.DATA_FILE, "w", encoding="utf-8") as f:
-        f.write(saved)
-
 _save = game.Storage.save
 
-def _save_in_browser(self, data):
-    """Keep the save file in the browser's localStorage too, so progress survives closing the page."""
-    _save(self, data)
-    try:
-        with open(self.path, encoding="utf-8") as f:
-            js.localStorage.setItem(SAVE_KEY, f.read())
-    except Exception as error:
-        print("could not save:", error)
+if ACCOUNT_JS is not None:
+    # One signed-in player, saved in the cloud (cloud.js) on every save of the game.
+    name = ACCOUNT_JS.name
+    data = {"players": {}, "last_player": name}
+    if ACCOUNT_JS.save:
+        profile = json.loads(ACCOUNT_JS.save)
+        profile["name"] = name
+        data["players"][name] = profile
+    with open(game.DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    game.ACCOUNT = {"name": name, "sign_out": lambda: ACCOUNT_JS.signOut()}
 
-game.Storage.save = _save_in_browser
+    def _save_in_cloud(self, data):
+        _save(self, data)
+        profile = data["players"].get(name)
+        if profile:
+            ACCOUNT_JS.onSave(json.dumps(profile, ensure_ascii=False),
+                              json.dumps(game.profile_summary(profile), ensure_ascii=False))
+
+    game.Storage.save = _save_in_cloud
+else:
+    saved = js.localStorage.getItem(SAVE_KEY)
+    if saved:
+        with open(game.DATA_FILE, "w", encoding="utf-8") as f:
+            f.write(saved)
+
+    def _save_in_browser(self, data):
+        """Keep the save file in the browser's localStorage too, so progress survives closing the page."""
+        _save(self, data)
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                js.localStorage.setItem(SAVE_KEY, f.read())
+        except Exception as error:
+            print("could not save:", error)
+
+    game.Storage.save = _save_in_browser
 app = game.App()
 app.mainloop()
 js.window.dragonSave = tkweb.create_proxy(lambda: app.save())
@@ -533,13 +612,21 @@ js.window.dragonPortrait = tkweb.create_proxy(_set_portrait)
   }
 }
 
+window.dragonEngine = { start: startGame };
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden" && window.dragonSave) window.dragonSave();
 });
 window.addEventListener("pagehide", () => { if (pyClose) pyClose(); });
 window.addEventListener("pageshow", ev => { if (ev.persisted) location.reload(); });
 
-main();
+</script>
+<script type="module">
+// The online part; if it can't load (e.g. Firebase is blocked), the game still works on this device only.
+import("./cloud.js").catch(error => {
+  console.error(error);
+  startGame(null);
+});
 </script>
 </body>
 </html>

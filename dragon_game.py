@@ -137,6 +137,10 @@ ALL_FACT_KEY_SET = set(ALL_FACT_KEYS)
 
 COIN_DIVISOR = 10
 
+# Set by the website when someone signed in (see cloud.js): {"name": ..., "sign_out": callable}.
+# Then the game opens straight on that player and saves to the cloud; the desktop game leaves it None.
+ACCOUNT = None
+
 SHOP_CATEGORIES = [
     ("color", "צבע"),
     ("eyes", "עיניים"),
@@ -407,6 +411,34 @@ def total_stars(profile):
 def leaderboard(players, sort="score"):
     key = LEADERBOARD_SORTS[sort]
     return sorted(players.values(), key=lambda p: (key(p), p["total_score"]), reverse=True)
+
+
+def profile_summary(profile):
+    """What teachers and the admin see about a player (made on every save; see cloud.js)."""
+    facts = profile["facts"]
+    fixed = sorted(k for k, f in facts.items() if f["wrong"] > 0 and f["box"] >= MASTERED_BOX)
+    answered = profile["total_answered"]
+    return {
+        "name": profile["name"],
+        "score": profile["total_score"],
+        "coins": profile["coins"],
+        "rank": rank_for(profile)[0],
+        "rounds": profile["rounds_played"],
+        "correct": profile["total_correct"],
+        "answered": answered,
+        "accuracy": round(100 * profile["total_correct"] / answered) if answered else 0,
+        "best_streak": profile["best_streak"],
+        "best_time_attack": profile["best_time_attack"],
+        "day_streak": profile["day_streak"],
+        "mastered": mastered_count(profile),
+        "mastered_of": len(ALL_FACT_KEYS),
+        "stars": [level_stars(profile, i) for i in range(len(LEVELS))],
+        "levels": [level["title"] for level in LEVELS],
+        "open_mistakes": [Question.from_key(k).text() for k in sorted(weak_facts(profile))],
+        "fixed_mistakes": [Question.from_key(k).text() for k in fixed],
+        "achievements": len(profile["achievements"]),
+        "last_play_date": profile["last_play_date"],
+    }
 
 
 def get_fact(profile, key):
@@ -2866,7 +2898,10 @@ class App(tk.Tk):
         self._jobs = set()
         self._bound = set()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
-        self.show_login()
+        if ACCOUNT:
+            self.create_player(ACCOUNT["name"])  # a new account picks a dragon color first
+        else:
+            self.show_login()
 
     # ---------- infrastructure ----------
     def later(self, ms, fn):
@@ -2999,6 +3034,10 @@ class App(tk.Tk):
 
     def save(self):
         self.storage.save(self.data)
+
+    def sign_out(self):
+        self.save()
+        ACCOUNT["sign_out"]()
 
     def on_close(self):
         self.close_mission()
@@ -3190,6 +3229,9 @@ class App(tk.Tk):
             ("wheel", "גלגל המזל", self.show_wheel, "#B8860B", "!" if can_spin(p) else None),
             ("players", "החלפת שחקן", self.show_login, GRAY, None),
         ]
+        if ACCOUNT:  # one signed-in player: no list of the players on this device
+            buttons = [b for b in buttons if b[0] != "leaderboard"]
+            buttons[-1] = ("players", "יציאה", self.sign_out, GRAY, None)
         grid = tk.Frame(body, bg=BG)
         grid.pack(expand=True)
         for i, (kind, text, cmd, color, badge) in enumerate(buttons):
