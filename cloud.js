@@ -44,8 +44,20 @@ function hideUi() {
   ui.replaceChildren();
 }
 
+// The sign-in pages: the painted garden with the dragon and its pets, floating treats, and a card with the form.
+const FLOATING_FOODS = ["apple", "strawberry", "cupcake", "donut", "cherries"];
+
 function screen(title, ...body) {
-  return h("div", { class: "card" }, h("div", { class: "logo" }, "🐉"), h("h1", {}, title), ...body);
+  return h("div", { class: "home" },
+    FLOATING_FOODS.map((food, i) => h("img", { class: `float f${i + 1}`, src: `sprites/food_${food}.png`, alt: "" })),
+    h("div", { class: "hero" },
+      h("h1", {}, "דרקון הכפל"),
+      h("div", { class: "tag" }, "מגדלים דרקון בעזרת כפל, חילוק ושברים!"),
+      h("div", { class: "pals" },
+        h("img", { class: "pet flip", src: "sprites/pet_cat.png", alt: "" }),
+        h("img", { class: "dragon", src: "sprites/dragon_young_green.png", alt: "" }),
+        h("img", { class: "pet", src: "sprites/pet_dog.png", alt: "" }))),
+    h("div", { class: "card" }, h("h2", {}, title), ...body));
 }
 
 function message(text, kind = "info") {
@@ -199,8 +211,8 @@ function showLogin(note) {
     await signInWithEmailAndPassword(auth, snap.data().email, pass.value);
   }), "primary");
   pass.addEventListener("keydown", e => { if (e.key === "Enter") go.click(); });
-  const guest = button("משחק כאורח", () => busy(guest, out, () => signInAnonymously(auth)));
-  show(screen("דרקון הכפל",
+  const guest = button("משחק כאורח", () => busy(guest, out, () => signInAnonymously(auth)), "green");
+  show(screen("כניסה למשחק",
     note ? message(note) : null,
     field("שם משתמש", name),
     field("סיסמה", pass),

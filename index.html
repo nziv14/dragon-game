@@ -25,8 +25,11 @@
                   -webkit-user-select: text; user-select: text; touch-action: manipulation; }
   #tkroot input:focus { border-color: #6C5CE7; }
   #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
-             justify-content: center; gap: 18px; color: #6C5CE7; font: bold 26px Arial, sans-serif; text-align: center; }
-  #loading .dragon { font-size: 90px; animation: bob 1s ease-in-out infinite alternate; }
+             justify-content: center; gap: 14px; color: #6C5CE7; font: bold 26px Arial, sans-serif; text-align: center;
+             background: #9BD27A url(sprites/bg_garden.jpg) center / cover; }
+  #loading .dragon { width: min(240px, 38vh); animation: bob 1s ease-in-out infinite alternate;
+                     filter: drop-shadow(0 12px 10px rgba(0, 0, 0, .25)); }
+  #loading #status, #loading .sub { background: rgba(255, 255, 255, .9); border-radius: 999px; padding: 8px 20px; }
   #loading .sub { color: #636e72; font-size: 17px; font-weight: normal; max-width: 90vw; }
   @keyframes bob { from { transform: translateY(-8px); } to { transform: translateY(8px); } }
   /* sign-in screens and dashboards (cloud.js) */
@@ -34,7 +37,58 @@
            direction: rtl; touch-action: auto; -webkit-user-select: text; user-select: text; color: #2D3436; }
   #cloud .card { max-width: 380px; margin: 4vh auto; background: #fff; border-radius: 22px; padding: 22px 26px;
                  box-shadow: 0 8px 24px rgba(108, 92, 231, .18); text-align: center; }
-  #cloud .logo { font-size: 64px; line-height: 1; }
+  /* the sign-in home page: the painted garden, the dragon and its pets next to the form */
+  #cloud .home { min-height: 100%; box-sizing: border-box; padding: 18px; position: relative; overflow: hidden;
+                 display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2vw 5vw;
+                 background: #9BD27A url(sprites/bg_garden.jpg) center / cover; }
+  #cloud .home .hero { position: relative; z-index: 1; text-align: center; }
+  #cloud .home .hero h1 { margin: 0; font-size: clamp(40px, 7vw, 76px); color: #fff; letter-spacing: 1px;
+                          -webkit-text-stroke: 2px #4B3BC4; paint-order: stroke fill;
+                          text-shadow: 0 5px 0 #4B3BC4, 0 10px 18px rgba(0, 0, 0, .25); }
+  #cloud .home .tag { display: inline-block; margin-top: 10px; background: rgba(255, 255, 255, .92); color: #6C5CE7;
+                      font-weight: bold; font-size: clamp(15px, 2vw, 19px); border-radius: 999px; padding: 7px 18px;
+                      box-shadow: 0 4px 12px rgba(0, 0, 0, .12); }
+  #cloud .home .pals { display: flex; align-items: flex-end; justify-content: center; margin-top: 6px; }
+  #cloud .home .pals img { filter: drop-shadow(0 10px 8px rgba(0, 0, 0, .22)); }
+  #cloud .home .pals .dragon { width: clamp(170px, 26vw, 300px); animation: bob 1.6s ease-in-out infinite alternate; }
+  #cloud .home .pals .pet { width: clamp(56px, 7vw, 92px); margin-bottom: 4px;
+                            animation: bob 1.2s ease-in-out infinite alternate-reverse; }
+  #cloud .home .pals .pet.flip { scale: -1 1; }  /* not transform: the bob animation uses it */
+  #cloud .home .card { position: relative; z-index: 1; margin: 0; width: min(380px, 92vw); box-sizing: border-box;
+                       background: rgba(255, 255, 255, .95); border: 4px solid #6C5CE7; border-radius: 28px;
+                       box-shadow: 0 8px 0 #4B3BC4, 0 16px 30px rgba(0, 0, 0, .25); }
+  #cloud .home .card h2 { margin: 0 0 6px; font-size: 25px; }
+  #cloud .home .float { position: absolute; z-index: 0; width: clamp(44px, 6vw, 78px); pointer-events: none;
+                        filter: drop-shadow(0 8px 6px rgba(0, 0, 0, .2)); animation: float 3s ease-in-out infinite alternate; }
+  #cloud .home .f1 { top: 6%; right: 4%; }
+  #cloud .home .f2 { top: 12%; left: 6%; animation-delay: -1s; }
+  #cloud .home .f3 { bottom: 8%; right: 7%; animation-delay: -2s; }
+  #cloud .home .f4 { bottom: 12%; left: 4%; animation-delay: -.5s; }
+  #cloud .home .f5 { top: 46%; left: 45%; animation-delay: -1.5s; width: clamp(34px, 4vw, 54px); opacity: .9; }
+  @keyframes float { from { transform: translateY(-10px) rotate(-8deg); } to { transform: translateY(10px) rotate(8deg); } }
+  /* landscape phones: dragon and form side by side, smaller, so everything fits */
+  @media (max-height: 520px) {
+    #cloud .home { flex-wrap: nowrap; padding: 8px 12px; gap: 3vw; }
+    #cloud .home .hero h1 { font-size: 34px; }
+    #cloud .home .tag { font-size: 13px; padding: 4px 12px; margin-top: 4px; }
+    #cloud .home .pals .dragon { width: 34vh; }
+    #cloud .home .pals .pet { width: 13vh; }
+    #cloud .home .card { padding: 10px 16px; border-radius: 20px; }
+    #cloud .home .card h2 { font-size: 19px; margin: 0; }
+    #cloud .home .card .field { margin: 3px 0; font-size: 13px; }
+    #cloud .home .card input { padding: 5px 9px; font-size: 16px; }
+    #cloud .home .card .btn { padding: 7px; margin: 5px 0; font-size: 16px; }
+    #cloud .home .card .or, #cloud .home .card .small { margin: 0; font-size: 12px; }
+    #cloud .home .f5 { display: none; }
+  }
+  /* portrait phones: a smaller hero above the form */
+  @media (max-width: 600px) and (min-height: 521px) {
+    #cloud .home { align-content: flex-start; padding-top: 14px; }
+    #cloud .home .hero h1 { font-size: 42px; }
+    #cloud .home .pals .dragon { width: 150px; }
+    #cloud .home .pals .pet { width: 60px; }
+    #cloud .home .f5 { display: none; }
+  }
   #cloud h1 { color: #6C5CE7; margin: 6px 0 14px; font-size: 28px; }
   #cloud h2 { color: #6C5CE7; margin: 18px 0 8px; font-size: 21px; }
   #cloud h3 { margin: 14px 0 6px; font-size: 17px; }
@@ -43,10 +97,15 @@
   #cloud input { width: 100%; box-sizing: border-box; font-size: 18px; padding: 9px 11px; border-radius: 10px;
                  border: 2px solid #c9c1f5; outline: none; }
   #cloud input:focus { border-color: #6C5CE7; }
-  #cloud .btn { font: bold 16px Arial, sans-serif; padding: 9px 16px; margin: 4px; border-radius: 12px; border: none;
-                background: #DFE6E9; color: #2D3436; cursor: pointer; }
-  #cloud .btn.primary { background: #6C5CE7; color: #fff; }
-  #cloud .btn.danger { background: #FFE0DB; color: #C0392B; }
+  /* chunky buttons like the game's: a light shine on top and a darker edge under them */
+  #cloud .btn { font: bold 16px Arial, sans-serif; padding: 9px 16px; margin: 4px; border-radius: 14px; border: none;
+                border-bottom: 4px solid rgba(0, 0, 0, .22); cursor: pointer; color: #2D3436; background-color: #DFE6E9;
+                background-image: linear-gradient(rgba(255, 255, 255, .35), rgba(255, 255, 255, 0) 55%);
+                transition: transform .08s; }
+  #cloud .btn:active:not(:disabled) { transform: translateY(2px); border-bottom-width: 2px; }
+  #cloud .btn.primary { background-color: #6C5CE7; color: #fff; }
+  #cloud .btn.green { background-color: #00B894; color: #fff; }
+  #cloud .btn.danger { background-color: #FFE0DB; color: #C0392B; }
   #cloud .btn:disabled { opacity: .55; cursor: wait; }
   #cloud .card .btn { display: block; width: 100%; margin: 8px 0; font-size: 18px; padding: 11px; }
   #cloud .msg { border-radius: 10px; padding: 9px 12px; margin: 8px 0; font-size: 15px; background: #EAF4FF; }
@@ -79,7 +138,7 @@
 </head>
 <body>
 <div id="loading">
-  <div class="dragon">🐉</div>
+  <img class="dragon" src="sprites/dragon_young_green.png" alt="">
   <div id="status">טוען את המשחק...</div>
   <div class="sub" id="substatus">בפעם הראשונה זה לוקח כמה שניות</div>
 </div>
