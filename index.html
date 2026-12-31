@@ -39,9 +39,10 @@
                  box-shadow: 0 8px 24px rgba(108, 92, 231, .18); text-align: center; }
   /* the sign-in home page: the painted garden, the dragon and its pets next to the form */
   #cloud .home { min-height: 100%; box-sizing: border-box; padding: 18px; position: relative; overflow: hidden;
+                 isolation: isolate;
                  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2vw 5vw;
                  background: #9BD27A url(sprites/bg_garden.jpg) center / cover; }
-  #cloud .home .hero { position: relative; z-index: 1; text-align: center; }
+  #cloud .home .hero { position: relative; z-index: 2; text-align: center; }
   #cloud .home .hero h1 { margin: 0; font-size: clamp(40px, 7vw, 76px); color: #fff; letter-spacing: 1px;
                           -webkit-text-stroke: 2px #4B3BC4; paint-order: stroke fill;
                           text-shadow: 0 5px 0 #4B3BC4, 0 10px 18px rgba(0, 0, 0, .25); }
@@ -54,8 +55,8 @@
   #cloud .home .pals .pet { width: clamp(56px, 7vw, 92px); margin-bottom: 4px;
                             animation: bob 1.2s ease-in-out infinite alternate-reverse; }
   #cloud .home .pals .pet.flip { scale: -1 1; }  /* not transform: the bob animation uses it */
-  #cloud .home .card { position: relative; z-index: 1; margin: 0; width: min(380px, 92vw); box-sizing: border-box;
-                       background: rgba(255, 255, 255, .95); border: 4px solid #6C5CE7; border-radius: 28px;
+  #cloud .home .card { position: relative; z-index: 2; margin: 0; width: min(380px, 92vw); box-sizing: border-box;
+                       background: #FFFEFB; border: 4px solid #6C5CE7; border-radius: 28px;
                        box-shadow: 0 8px 0 #4B3BC4, 0 16px 30px rgba(0, 0, 0, .25); }
   #cloud .home .card h2 { margin: 0 0 6px; font-size: 25px; }
   #cloud .home .float { position: absolute; z-index: 0; width: clamp(44px, 6vw, 78px); pointer-events: none;
@@ -66,6 +67,75 @@
   #cloud .home .f4 { bottom: 12%; left: 4%; animation-delay: -.5s; }
   #cloud .home .f5 { top: 46%; left: 45%; animation-delay: -1.5s; width: clamp(34px, 4vw, 54px); opacity: .9; }
   @keyframes float { from { transform: translateY(-10px) rotate(-8deg); } to { transform: translateY(10px) rotate(8deg); } }
+  /* the title's letters bounce one after another */
+  #cloud .home .hero h1 span { display: inline-block; white-space: pre; animation: wave 2.6s ease-in-out infinite;
+                               animation-delay: calc(var(--i) * .09s); }
+  @keyframes wave { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-10px); } }
+  /* the dragon talks, jumps when tapped and sparkles */
+  #cloud .home .pals { position: relative; }
+  #cloud .home .pals .dragon { cursor: pointer; }
+  #cloud .home .pals .dragon.jump { animation: jump .7s cubic-bezier(.3, 1.6, .5, 1); }
+  @keyframes jump { 0% { transform: translateY(0) scale(1); } 35% { transform: translateY(-38px) scale(1.06, .96); }
+                    70% { transform: translateY(0) scale(1.04, .94); } 100% { transform: translateY(0) scale(1); } }
+  #cloud .home .say { position: absolute; top: -6px; right: 50%; transform: translateX(105%); z-index: 2;
+                      background: #fff; color: #4B3BC4; font-weight: bold; font-size: clamp(14px, 1.6vw, 18px);
+                      padding: 8px 14px; border-radius: 18px; border: 3px solid #6C5CE7; white-space: nowrap;
+                      box-shadow: 0 6px 14px rgba(0, 0, 0, .18); }
+  #cloud .home .say::after { content: ""; position: absolute; bottom: -12px; left: 22px; border: 10px solid transparent;
+                             border-top-color: #6C5CE7; border-bottom: 0; }
+  #cloud .home .say.pop { animation: pop .35s cubic-bezier(.3, 1.8, .5, 1); }
+  @keyframes pop { from { scale: .6; } to { scale: 1; } }
+  #cloud .home .spark { position: absolute; color: #FFE066; font-size: 22px; text-shadow: 0 0 8px #fff;
+                        left: calc(18% + var(--i) * 10%); top: calc(18% + (var(--i) * 37 % 60) * 1%);
+                        animation: twinkle 1.8s ease-in-out infinite; animation-delay: calc(var(--i) * -.33s);
+                        pointer-events: none; }
+  @keyframes twinkle { 0%, 100% { opacity: 0; transform: scale(.3) rotate(0); } 50% { opacity: 1; transform: scale(1.2) rotate(90deg); } }
+  #cloud .home .heart { position: absolute; left: 50%; top: 35%; font-size: 26px; pointer-events: none;
+                        animation: burst 1.3s ease-out forwards; animation-delay: var(--d); opacity: 0; }
+  @keyframes burst { 0% { opacity: 1; transform: translate(0, 0) scale(.4); }
+                     100% { opacity: 0; transform: translate(var(--x), -150px) scale(1.3); } }
+  /* math bubbles floating up, a hen flying by and spinning coins */
+  #cloud .home .bubble { position: absolute; bottom: -60px; z-index: 0; pointer-events: none; direction: ltr;
+                         font: bold 20px Arial, sans-serif; color: #6C5CE7; background: rgba(255, 255, 255, .75);
+                         border: 2px solid rgba(255, 255, 255, .95); border-radius: 999px; padding: 6px 12px;
+                         box-shadow: inset 0 -4px 8px rgba(108, 92, 231, .15); animation: rise 14s linear infinite; }
+  @keyframes rise { 0% { transform: translateY(0) translateX(0); opacity: 0; } 10% { opacity: .9; }
+                    50% { transform: translateY(-55vh) translateX(20px); } 90% { opacity: .9; }
+                    100% { transform: translateY(-110vh) translateX(-10px); opacity: 0; } }
+  #cloud .home .hen { position: absolute; top: 3%; width: clamp(60px, 7vw, 96px); z-index: 0; pointer-events: none;
+                      filter: drop-shadow(0 8px 6px rgba(0, 0, 0, .2)); animation: fly 16s linear infinite; }
+  @keyframes fly { 0% { right: -15%; transform: translateY(0) rotate(-6deg); } 25% { transform: translateY(18px) rotate(6deg); }
+                   50% { transform: translateY(0) rotate(-6deg); } 75% { transform: translateY(18px) rotate(6deg); }
+                   100% { right: 110%; transform: translateY(0) rotate(-6deg); } }
+  #cloud .home .coin { position: absolute; z-index: 0; width: 40px; height: 40px; border-radius: 50%; pointer-events: none;
+                       display: flex; align-items: center; justify-content: center; color: #E67E22; font-size: 20px;
+                       background: radial-gradient(circle at 35% 30%, #FFF3B0, #FDCB6E 45%, #F39C12);
+                       border: 3px solid #E67E22; box-shadow: 0 6px 10px rgba(0, 0, 0, .2); animation: spin 2.4s linear infinite; }
+  #cloud .home .c1 { top: 30%; right: 3%; }
+  #cloud .home .c2 { top: 70%; left: 40%; animation-delay: -.8s; width: 30px; height: 30px; font-size: 15px; }
+  #cloud .home .c3 { top: 4%; left: 30%; animation-delay: -1.6s; }
+  @keyframes spin { from { transform: rotateY(0); } to { transform: rotateY(360deg); } }
+  /* the three games */
+  #cloud .home .games { display: flex; justify-content: center; gap: 10px; margin-top: 8px; }
+  #cloud .home .game { background: rgba(255, 255, 255, .92); border: 3px solid #fff; border-radius: 16px; padding: 6px 10px;
+                       box-shadow: 0 5px 0 rgba(75, 59, 196, .5), 0 8px 14px rgba(0, 0, 0, .15); min-width: 84px;
+                       animation: bob 1.4s ease-in-out infinite alternate; }
+  #cloud .home .game:nth-child(2) { animation-delay: -.45s; }
+  #cloud .home .game:nth-child(3) { animation-delay: -.9s; }
+  #cloud .home .game img { width: 46px; height: 46px; display: block; margin: 0 auto; }
+  #cloud .home .game span { display: block; font-weight: bold; color: #4B3BC4; font-size: 14px; }
+  /* shiny, bouncy buttons on the sign-in card */
+  #cloud .home .card .btn.primary, #cloud .home .card .btn.green { position: relative; overflow: hidden; }
+  #cloud .home .card .btn.primary::after, #cloud .home .card .btn.green::after {
+    content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%; transform: skewX(-20deg);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent); animation: shine 3.2s ease-in-out infinite; }
+  #cloud .home .card .btn.green::after { animation-delay: 1.6s; }
+  @keyframes shine { 0%, 60% { left: -60%; } 100% { left: 130%; } }
+  #cloud .home .card .btn:hover:not(:disabled) { animation: wiggle .4s ease-in-out; }
+  @keyframes wiggle { 25% { transform: rotate(-1.5deg) scale(1.02); } 75% { transform: rotate(1.5deg) scale(1.02); } }
+  @media (prefers-reduced-motion: reduce) {
+    #cloud .home *, #cloud .home *::after { animation: none !important; }
+  }
   /* landscape phones: dragon and form side by side, smaller, so everything fits */
   @media (max-height: 520px) {
     #cloud .home { flex-wrap: nowrap; padding: 8px 12px; gap: 3vw; }
@@ -79,7 +149,11 @@
     #cloud .home .card input { padding: 5px 9px; font-size: 16px; }
     #cloud .home .card .btn { padding: 7px; margin: 5px 0; font-size: 16px; }
     #cloud .home .card .or, #cloud .home .card .small { margin: 0; font-size: 12px; }
-    #cloud .home .f5 { display: none; }
+    #cloud .home .f5, #cloud .home .games, #cloud .home .c2 { display: none; }
+    #cloud .home .tag { display: none; }
+    #cloud .home .hero h1 { margin-bottom: 26px; }
+    #cloud .home .say { font-size: 12px; padding: 4px 9px; top: -20px; transform: translateX(60%); }
+    #cloud .home .bubble { font-size: 14px; }
   }
   /* portrait phones: a smaller hero above the form */
   @media (max-width: 600px) and (min-height: 521px) {
@@ -87,7 +161,9 @@
     #cloud .home .hero h1 { font-size: 42px; }
     #cloud .home .pals .dragon { width: 150px; }
     #cloud .home .pals .pet { width: 60px; }
-    #cloud .home .f5 { display: none; }
+    #cloud .home .f5, #cloud .home .games, #cloud .home .c2, #cloud .home .c3 { display: none; }
+    #cloud .home .say { font-size: 13px; padding: 5px 10px; top: -4px; transform: translateX(95%); }
+    #cloud .home .bubble { font-size: 15px; }
   }
   #cloud h1 { color: #6C5CE7; margin: 6px 0 14px; font-size: 28px; }
   #cloud h2 { color: #6C5CE7; margin: 18px 0 8px; font-size: 21px; }

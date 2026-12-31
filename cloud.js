@@ -44,19 +44,76 @@ function hideUi() {
   ui.replaceChildren();
 }
 
-// The sign-in pages: the painted garden with the dragon and its pets, floating treats, and a card with the form.
+// The sign-in pages: the painted garden with the dragon and its pets, floating treats, math bubbles, a hen flying
+// by, coins and sparkles, the three games, and a card with the form. Tapping the dragon asks a quick question.
 const FLOATING_FOODS = ["apple", "strawberry", "cupcake", "donut", "cherries"];
+const MATH_BUBBLES = ["3×4", "7×8", "12", "56", "½", "9×6", "24:6", "¾", "5×5", "42", "8×7", "36:4"];
+const DRAGON_SAYS = ["בואו לשחק איתי!", "אני רעב לכפל! 🍎", "תעזרו לי לגדול! 🥚➜🐉", "יש לי כתר בחנות 👑",
+  "מי ינצח את התרנגולות? 🐔", "נכין יחד פיצה? 🍕", "לחצו עליי! 😄"];
+const GAMES = [["food_cake", "המשתה"], ["chicken", "התרנגולות"], ["food_pizza", "הפיצרייה"]];
+const SPARKLES = 7;
+
+function randomPick(list) {
+  return list[Math.floor(Math.random() * list.length)];
+}
 
 function screen(title, ...body) {
+  const say = h("div", { class: "say" }, DRAGON_SAYS[0]);
+  const dragon = h("img", { class: "dragon", src: "sprites/dragon_young_green.png", alt: "", title: "לחצו עליי!" });
+  const pals = h("div", { class: "pals" },
+    h("img", { class: "pet flip", src: "sprites/pet_cat.png", alt: "" }),
+    dragon,
+    h("img", { class: "pet", src: "sprites/pet_dog.png", alt: "" }),
+    say,
+    Array.from({ length: SPARKLES }, (_, i) => h("span", { class: "spark", style: `--i:${i}` }, "✦")));
+  let quiz = null, said = 0;
+  const talk = setInterval(() => {
+    if (!say.isConnected) {
+      clearInterval(talk);
+      return;
+    }
+    if (quiz) return;
+    said = (said + 1) % DRAGON_SAYS.length;
+    say.classList.remove("pop");
+    void say.offsetWidth;  // restart the pop animation
+    say.textContent = DRAGON_SAYS[said];
+    say.classList.add("pop");
+  }, 3500);
+  dragon.addEventListener("click", () => {
+    const a = 2 + Math.floor(Math.random() * 8), b = 2 + Math.floor(Math.random() * 8);
+    quiz = `\u2066${a} × ${b}\u2069`;  // kept left-to-right inside the Hebrew sentence
+    dragon.classList.remove("jump");
+    void dragon.offsetWidth;
+    dragon.classList.add("jump");
+    say.textContent = `כמה זה ${quiz}? 🤔`;
+    for (let i = 0; i < 8; i++) {
+      const heart = h("span", { class: "heart", style: `--x:${Math.random() * 160 - 80}px;--d:${i * 60}ms` },
+        randomPick(["💜", "⭐", "💚", "✨"]));
+      pals.append(heart);
+      setTimeout(() => heart.remove(), 1400);
+    }
+    const asked = quiz;
+    setTimeout(() => {
+      if (quiz !== asked || !say.isConnected) return;
+      say.textContent = `\u2066${asked} = ${a * b}\u2069! 🎉`;
+      setTimeout(() => { if (quiz === asked) quiz = null; }, 1800);
+    }, 2200);
+  });
+
   return h("div", { class: "home" },
     FLOATING_FOODS.map((food, i) => h("img", { class: `float f${i + 1}`, src: `sprites/food_${food}.png`, alt: "" })),
+    MATH_BUBBLES.map((text, i) => h("span", {
+      class: "bubble",
+      style: `left:${4 + (i * 83) % 92}%;animation-delay:${-i * 1.7}s;animation-duration:${11 + (i * 7) % 8}s`,
+    }, text)),
+    h("img", { class: "hen", src: "sprites/chicken.png", alt: "" }),
+    h("div", { class: "coin c1" }, "★"), h("div", { class: "coin c2" }, "★"), h("div", { class: "coin c3" }, "★"),
     h("div", { class: "hero" },
-      h("h1", {}, "דרקון הכפל"),
+      h("h1", {}, [..."דרקון הכפל"].map((ch, i) => h("span", { style: `--i:${i}` }, ch))),
       h("div", { class: "tag" }, "מגדלים דרקון בעזרת כפל, חילוק ושברים!"),
-      h("div", { class: "pals" },
-        h("img", { class: "pet flip", src: "sprites/pet_cat.png", alt: "" }),
-        h("img", { class: "dragon", src: "sprites/dragon_young_green.png", alt: "" }),
-        h("img", { class: "pet", src: "sprites/pet_dog.png", alt: "" }))),
+      pals,
+      h("div", { class: "games" }, GAMES.map(([img, name]) =>
+        h("div", { class: "game" }, h("img", { src: `sprites/${img}.png`, alt: "" }), h("span", {}, name))))),
     h("div", { class: "card" }, h("h2", {}, title), ...body));
 }
 
